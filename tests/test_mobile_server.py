@@ -62,9 +62,10 @@ def test_local_start_needs_no_name_lookup(root, monkeypatch):
         assert request(site, '/', headers={'Cookie': ''})[:2] == (403, b'')
 
 
-@pytest.fixture(params=['file', 'pair'])
+@pytest.fixture(params=['apple-file', 'apple-pair', 'android-file', 'android-pair'])
 def unix_site(root, tmp_path, monkeypatch, request):
-    pair = request.param == 'pair'
+    android = request.param.startswith('android-')
+    pair = request.param.endswith('-pair')
     if pair:
         folder = tmp_path / ('long' * 26)
         folder.mkdir()
@@ -77,10 +78,10 @@ def unix_site(root, tmp_path, monkeypatch, request):
 
     monkeypatch.setattr(socket, 'create_connection', reject)
     monkeypatch.setattr(socket, 'getaddrinfo', reject)
-    site = phone.UnixPhoneServer(root).start()
+    site = phone.UnixPhoneServer(root, android=android).start()
     folder = Path(site.directory.name)
     try:
-        assert site.origin == 'cheyenne://localhost'
+        assert site.origin == ('http://127.0.0.1:8642' if android else 'cheyenne://localhost')
         assert site.socket.family == socket.AF_UNIX
         assert folder.stat().st_mode & 0o777 == 0o700
         if pair:
@@ -102,6 +103,8 @@ def test_unix_board(unix_site, monkeypatch):
         assert status == 200 and body
         assert "default-src 'self'" in headers['Content-Security-Policy']
         assert 'Set-Cookie' not in headers and site.secret.encode() not in body
+        if path == '/':
+            assert (b'/js/android.js' in body) == site.origin.startswith('http://')
     assert site.request('HEAD', site.origin + '/', {}, None)[2] == b''
     assert site.request('GET', site.origin + '/api/tle', {}, None)[0] == 503
     with closing(HTTPConnection(site.host, timeout=5)) as client:
@@ -198,6 +201,68 @@ def test_explicit_refresh(root, monkeypatch):
         assert request(site, change, dict(online=False))[0] == 200
         phone.board.AIS.pause.assert_called_with(True)
         assert request(site, '/api/adsb')[0] == 503
+
+
+@pytest.mark.browser
+def test_android_watch_after_restart(tmp_path, monkeypatch):
+    from mobile import _android
+
+    api = pytest.importorskip('playwright.sync_api')
+    monkeypatch.setattr(common, 'STATE', str(tmp_path))
+    monkeypatch.setattr(common, 'CACHE', str(tmp_path / 'cache'))
+    monkeypatch.setattr('urllib.request.OpenerDirector.open', lambda *args: pytest.fail('External request'))
+    world = phone.mobile_regions.prepare(tmp_path)
+    writes, errors = [], []
+
+    def read(route):
+        req = route.request
+        if req.method != 'GET' or not req.url.startswith(site.origin + '/'):
+            errors.append((req.method, req.url))
+            return route.abort()
+        status, fields, body = _android.read(site, req.method, req.url, req.headers)
+        route.fulfill(status=status, headers=fields, body=body)
+
+    def write(raw):
+        seq, path, body, watch = json.loads(raw)
+        writes.append(path)
+        return json.dumps([seq, *_android.write(site, path, body, watch)])
+
+    with api.sync_playwright() as runtime, runtime.chromium.launch() as browser:
+        for first in (True, False):
+            page = browser.new_page(service_workers='block')
+            site = phone.UnixPhoneServer(world, android=True).start()
+            try:
+                page.route('**/*', read)
+                page.on('pageerror', lambda error: errors.append(str(error)))
+                page.expose_function('sendEdit', write)
+                page.add_init_script('''window.cheyenneEdits = {
+                    async postMessage(raw) { this.onmessage({data: await sendEdit(raw)}); }
+                };''')
+                if first:
+                    page.goto(site.origin + '/')
+                    page.wait_for_selector('#boot', state='detached', timeout=15000)
+                    assert page.evaluate('!!window.cheyenne?.map')
+                    page.goto(site.origin + '/dynamic/world/?simple')
+                    page.wait_for_selector('#phone-network input:enabled', state='attached')
+                    page.goto(page.locator('#regions a').first.evaluate('a => a.href'))
+                    page.wait_for_selector('#phone-network input:enabled', state='attached')
+                    assert page.evaluate('''async () => {
+                        const reply = await fetch('/api/phone', {method:'POST',
+                            headers:{'Content-Type':'application/json'},body:'{"online":false}'});
+                        return await reply.json();
+                    }''') == {'online': False}
+                page.goto(site.origin + '/dynamic/flights/')
+                page.wait_for_selector('#reports p')
+                if first:
+                    page.fill('#q', 'ABC123')
+                    page.click('#add')
+                    page.get_by_role('button', name='Apply').click()
+                api.expect(page.locator('#watches strong')).to_have_text('ABC123 / flight / Active')
+            finally:
+                site.stop()
+                page.close()
+    assert writes == ['/api/phone', '/dynamic/flights/change.json']
+    assert not errors
 
 
 @pytest.mark.browser

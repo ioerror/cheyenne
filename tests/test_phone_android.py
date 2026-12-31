@@ -1,5 +1,5 @@
 import asyncio
-from importlib import import_module
+import json
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -7,11 +7,11 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from mobile import _android, app
+from mobile import _android
 from tools.build_phone import protect_android
 
 
-def test_private_storage_and_loopback(tmp_path):
+def test_private_storage_and_no_cleartext(tmp_path):
     parent = tmp_path / 'app/src/main'
     (parent / 'res/xml').mkdir(parents=True)
     gradle = tmp_path / 'app/build.gradle'
@@ -40,61 +40,78 @@ def test_private_storage_and_loopback(tmp_path):
     assert 'android:allowBackup="false"' in manifest.read_text()
     policy = ET.parse(parent / 'res/xml/network_security_config.xml')
     assert policy.find('base-config').get('cleartextTrafficPermitted') == 'false'
-    assert [node.text for node in policy.findall('domain-config/domain')] == ['127.0.0.1']
+    assert not policy.findall('domain-config')
     manifest.write_text('<application/>')
     with pytest.raises(ValueError):
         protect_android(tmp_path)
 
 
-@pytest.mark.parametrize('stored', [True, False])
-def test_android_session(monkeypatch, stored):
-    site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test')
-    states = []
-    settings = SimpleNamespace(setAllowFileAccess=states.append, setAllowContentAccess=states.append)
-    native = SimpleNamespace(getSettings=lambda: settings)
-    view = SimpleNamespace(url=None, _impl=SimpleNamespace(native=native, SUPPORTS_ON_NAVIGATION_STARTING=True))
-
-    def store(url, cookie, callback):
-        assert view.url is None and url == site.origin + '/' and cookie == site.cookie
-        asyncio.get_running_loop().call_soon(callback.onReceiveValue, stored)
-
-    manager = SimpleNamespace(setCookie=store, setAcceptThirdPartyCookies=lambda _, value: states.append(value))
-    module = SimpleNamespace(CookieManager=SimpleNamespace(getInstance=lambda: manager), ValueCallback=object)
-    monkeypatch.setitem(sys.modules, 'android.webkit', module)
-    monkeypatch.setitem(sys.modules, 'java', SimpleNamespace(dynamic_proxy=lambda base: base))
-    if stored:
-        asyncio.run(app.open_board(view, site, _android.authenticate))
-        assert view.url == site.origin + '/'
-    else:
-        with pytest.raises(RuntimeError):
-            asyncio.run(app.open_board(view, site, _android.authenticate))
-        assert view.url is None
-    assert states == [False, False, False]
-
-
-def test_android_replaces_a_failed_renderer(monkeypatch):
-    build = SimpleNamespace(VERSION=SimpleNamespace(SDK_INT=25))
-    monkeypatch.setitem(sys.modules, 'android.os', SimpleNamespace(Build=build))
-    webkit = SimpleNamespace(WebViewClient=object, WebView=object, RenderProcessGoneDetail=object, WebResourceRequest=object)
-    monkeypatch.setitem(sys.modules, 'android.webkit', webkit)
-    java = SimpleNamespace(Override=lambda *_: lambda f: f, jboolean=bool, static_proxy=lambda cls: cls)
-    monkeypatch.setitem(sys.modules, 'java', java)
+def test_android_bridge(monkeypatch):
     native = Mock()
-    view = SimpleNamespace(_impl=SimpleNamespace(native=native, client=Mock()))
+    impl = SimpleNamespace(native=native, client=Mock(), SUPPORTS_ON_NAVIGATION_STARTING=True)
+    view = SimpleNamespace(_impl=impl)
     recover = Mock()
-    _android.watch(view, recover)
-    native.setWebViewClient.assert_not_called()
-    build.VERSION.SDK_INT = 26
-    try:
-        _android.watch(view, recover)
+    site = SimpleNamespace(origin='http://127.0.0.1:8642', closed=False, online=False, request=Mock())
+    site.request.return_value = (200, {}, b'{"ok":true}')
+    webkit = SimpleNamespace(WebViewClient=object, WebView=object, WebResourceResponse=object,
+                             WebResourceRequest=object, CookieManager=Mock(), ServiceWorkerController=Mock())
+    compat = SimpleNamespace(WebMessageListener=object, addWebMessageListener=Mock())
+    features = SimpleNamespace(WEB_MESSAGE_LISTENER='listener', isFeatureSupported=Mock(return_value=True))
+    java = SimpleNamespace(Override=lambda *_: lambda f: f, jboolean=bool, static_proxy=lambda cls: cls,
+                           dynamic_proxy=lambda cls: cls)
+    monkeypatch.setitem(sys.modules, 'java', java)
+    monkeypatch.setitem(sys.modules, 'java.util', SimpleNamespace(Collections=SimpleNamespace(singleton=lambda s: {s})))
+    monkeypatch.setitem(sys.modules, 'android.webkit', webkit)
+    monkeypatch.setitem(sys.modules, 'androidx.webkit', SimpleNamespace(
+        WebViewCompat=compat, WebViewFeature=features, WebMessageCompat=SimpleNamespace(TYPE_STRING=0)))
+
+    async def run():
+        _android.connect(view, site, recover)
         client, = native.setWebViewClient.call_args.args
-        assert isinstance(client, import_module('mobile._renderer').BoardClient)
-        view._impl.client.shouldOverrideUrlLoading.return_value = True
+        sender, name, origins, listener = compat.addWebMessageListener.call_args.args
+        assert sender is native and name == 'cheyenneEdits' and origins == {site.origin}
+        native.getSettings().setAllowFileAccess.assert_called_once_with(False)
+        native.getSettings().setAllowContentAccess.assert_called_once_with(False)
+        impl.client.shouldOverrideUrlLoading.return_value = True
         assert client.shouldOverrideUrlLoading(native, 'request')
-        view._impl.client.shouldOverrideUrlLoading.assert_called_once_with(native, 'request')
+        impl.client.shouldOverrideUrlLoading.assert_called_once_with(native, 'request')
+        message = Mock()
+        message.getType.return_value = 0
+        message.getData.return_value = json.dumps([1, '/api/phone', '{"online":false}', False])
+        reply = Mock()
+        for source, main in ((site.origin, False), (site.origin + '.bad', True), ('null', True)):
+            listener.onPostMessage(native, message, source, main, reply)
+        await asyncio.sleep(0)
+        site.request.assert_not_called()
+        ready = asyncio.Event()
+        reply.postMessage.side_effect = lambda _: ready.set()
+        listener.onPostMessage(native, message, site.origin, True, reply)
+        await asyncio.wait_for(ready.wait(), timeout=3)
+        assert json.loads(reply.postMessage.call_args.args[0]) == [1, 200, '{"ok":true}']
+        site.request.assert_called_once_with('POST', site.origin + '/api/phone',
+                                             {'Content-Type': 'application/json', 'Origin': site.origin},
+                                             b'{"online":false}')
         assert client.onRenderProcessGone(native, None)
         recover.assert_called_once_with(native)
         native.getParent().removeView.assert_called_once_with(native)
         native.destroy.assert_called_once_with()
+        features.isFeatureSupported.return_value = False
+        with pytest.raises(RuntimeError, match='WebView'):
+            _android.connect(view, site, recover)
+
+    try:
+        asyncio.run(run())
     finally:
         sys.modules.pop('mobile._renderer', None)
+
+
+def test_android_rejects_foreign_requests():
+    site = SimpleNamespace(origin='http://127.0.0.1:8642', online=False, request=Mock())
+    for url in ('https://example.org/', site.origin + '@example.org/', 'file:///path', 'http://localhost/'):
+        assert _android.read(site, 'GET', url, {})[0] == 403
+    assert _android.read(site, 'POST', site.origin + '/api/phone', {})[0] == 405
+    site.online = True
+    assert _android.read(site, 'GET', 'https://example.org/', {}) is None
+    for target in ('/', '/api/phone?extra', 'https://example.org/api/phone', [], '//api/phone'):
+        assert _android.write(site, target, '{}', False)[0] == 400
+    site.request.assert_not_called()

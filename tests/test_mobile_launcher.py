@@ -34,8 +34,8 @@ def test_wait_for_private_session(success):
         assert view.url is None
 
 
-@pytest.mark.parametrize('apple', [False, True])
-def test_staged_launcher_runs_in_isolation(tmp_path, apple):
+@pytest.mark.parametrize('platform', ['loopback', 'apple', 'android'])
+def test_staged_launcher_runs_in_isolation(tmp_path, platform):
     import os
     from pathlib import Path
     import subprocess
@@ -54,14 +54,15 @@ from pathlib import Path
 import sys
 sys.path.insert(0, sys.argv[1])
 from cheyenne_phone import app
-apple = sys.argv[2] == 'True'
+platform = sys.argv[2]
 for _ in range(2):
-    site = app.start(Path("state"), Path("cache"), 0, apple=apple)
+    site = app.start(Path("state"), Path("cache"), 0, platform=platform)
     try:
         assert not site.online
         assert len(list(Path("state/profiles").glob("*.json"))) > 0
-        if apple:
-            assert site.origin == "cheyenne://localhost"
+        if platform != "loopback":
+            assert site.origin == ("cheyenne://localhost" if platform == "apple" else "http://127.0.0.1:8642")
+            assert site.socket.family.name == "AF_UNIX"
             assert b"data-phone" in site.request("GET", site.origin + "/dynamic/world/", {}, None)[2]
             continue
         client = HTTPConnection(*site.server_address, timeout=5)
@@ -70,7 +71,7 @@ for _ in range(2):
         client.close()
     finally:
         site.stop()
-''', str(bundle.parent), str(apple)], cwd=tmp_path, check=True, timeout=30)
+''', str(bundle.parent), platform], cwd=tmp_path, check=True, timeout=30)
 
 
 @pytest.mark.parametrize('folder', ['world', 'profiles', 'data'])
@@ -84,14 +85,14 @@ def test_failed_session_closes_the_socket(monkeypatch):
     import sys
     from unittest.mock import Mock
 
-    async def fail(*args):
+    def fail(*args):
         raise RuntimeError()
 
     site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test', stop=Mock())
     toga = SimpleNamespace(App=type("App", (), {}), WebView=lambda **kwargs: object(), Label=str)
     monkeypatch.setitem(sys.modules, 'toga', toga)
     monkeypatch.setitem(sys.modules, 'toga.platform', SimpleNamespace(current_platform='android'))
-    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(authenticate=fail))
+    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(connect=fail))
     monkeypatch.setattr(app, 'start', lambda *args, **kwargs: site)
     phone = app.main()
     toga.App.app = phone
@@ -112,7 +113,7 @@ def test_recreate_during_startup(monkeypatch):
     loading, ready = Event(), Event()
     site = Mock()
 
-    def launch(data, cache, apple):
+    def launch(data, cache, platform):
         loading.set()
         assert ready.wait(5)
         return site
@@ -126,7 +127,7 @@ def test_recreate_during_startup(monkeypatch):
         second = pool.submit(app.attach, 'data', 'cache')
         ready.set()
         assert first.result() is second.result() is site
-    create.assert_called_once_with('data', 'cache', apple=False)
+    create.assert_called_once_with('data', 'cache', platform=None)
     app.stop(lambda: True)
     app.stop(lambda: True)
     site.stop.assert_called_once_with()
@@ -137,15 +138,12 @@ def test_old_window_cannot_stop_a_new_window(monkeypatch):
     import sys
     from unittest.mock import Mock
 
-    async def accept(*args):
-        return None
-
     site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test', stop=Mock())
     create = Mock(return_value=site)
     toga = SimpleNamespace(App=type('App', (), {}), WebView=SimpleNamespace)
     monkeypatch.setitem(sys.modules, 'toga', toga)
     monkeypatch.setitem(sys.modules, 'toga.platform', SimpleNamespace(current_platform='android'))
-    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(authenticate=accept))
+    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(connect=Mock()))
     monkeypatch.setattr(app, 'start', create)
     monkeypatch.setattr(app, '_site', None)
 
@@ -170,7 +168,7 @@ def test_old_window_cannot_stop_a_new_window(monkeypatch):
     function, args = queued.pop()
     function(*args)
     site.stop.assert_not_called()
-    create.assert_called_once_with('data', 'cache', apple=False)
+    create.assert_called_once_with('data', 'cache', platform='android')
     assert not first.navigate(None, site.origin + '/')
     assert second.navigate(None, site.origin + '/')
     asyncio.run(second.on_exit())
@@ -181,15 +179,12 @@ def test_retry_opens_a_new_flat_map(monkeypatch):
     import sys
     from unittest.mock import Mock
 
-    async def accept(*args):
-        return None
-
     site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test', stop=Mock())
     toga = SimpleNamespace(App=type('App', (), {}), Label=str, Button=lambda text, on_press: on_press,
                            WebView=lambda **kwargs: SimpleNamespace(_impl=SimpleNamespace(native=object())))
     monkeypatch.setitem(sys.modules, 'toga', toga)
     monkeypatch.setitem(sys.modules, 'toga.platform', SimpleNamespace(current_platform='android'))
-    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(authenticate=accept))
+    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(connect=Mock()))
     monkeypatch.setattr(app, '_site', site)
     phone = app.main()
     toga.App.app = phone

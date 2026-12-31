@@ -20,7 +20,7 @@ def use_socket(data):
     return True
 
 
-def start(data, cache, port=8642, *, apple=False):
+def start(data, cache, port=8642, *, platform=None):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     data = Path(data).resolve()
     cache = Path(cache).resolve()
@@ -32,18 +32,18 @@ def start(data, cache, port=8642, *, apple=False):
 
     if Path(common.STATE) != data or Path(common.CACHE) != cache:
         raise RuntimeError('Restart the app to change storage.')
-    unix_socket = apple and use_socket(data)
+    unix_socket = platform == 'android' or (platform == 'apple' and use_socket(data))
     world = mobile_regions.prepare(data)
     if unix_socket:
-        return mobile_server.UnixPhoneServer(world).start()
+        return mobile_server.UnixPhoneServer(world, android=platform == 'android').start()
     return mobile_server.PhoneServer(world, port).start()
 
 
-def attach(data, cache, apple=False):
+def attach(data, cache, platform=None):
     global _site
     with _lock:
         if _site is None:
-            _site = start(data, cache, apple=apple)
+            _site = start(data, cache, platform=platform)
         return _site
 
 
@@ -92,7 +92,7 @@ def main():
             try:
                 adapter = 'apple' if current_platform in ('iOS', 'macOS') else current_platform.lower()
                 platform = import_module('._' + adapter, __package__)
-                self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache, adapter == 'apple')
+                self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache, adapter)
                 if self is not toga.App.app:
                     return
                 if self.site.origin.startswith('cheyenne://'):
@@ -100,15 +100,19 @@ def main():
                     self.main_window.content = BoardView(self.site, self.navigate)
                     return
                 view = toga.WebView(on_navigation_starting=self.navigate)
-                if hasattr(platform, 'watch'):
-                    platform.watch(view, self.recover)
-                await open_board(view, self.site, platform.authenticate, flat)
+                if adapter == 'android':
+                    platform.connect(view, self.site, self.recover)
+                    view.url = self.site.origin + ('/dynamic/world/?simple' if flat else '/')
+                else:
+                    await open_board(view, self.site, platform.authenticate, flat)
                 if self is toga.App.app:
                     self.main_window.content = view
             except Exception as error:
                 await self.close_site()
                 if self is toga.App.app:
                     message = f'Cannot open local maps.\n{type(error).__name__}\nRestart the app.'
+                    if current_platform.lower() == 'android' and isinstance(error, NotImplementedError):
+                        message = 'Update Android System WebView and restart the app.'
                     self.main_window.content = toga.Label(message)
 
         def navigate(self, widget, url, **kwargs):

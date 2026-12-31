@@ -37,9 +37,6 @@ def protect_android(project):
     policy = manifest.parent / 'res/xml/network_security_config.xml'
     policy.write_text("""<network-security-config>
     <base-config cleartextTrafficPermitted="false"/>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain>127.0.0.1</domain>
-    </domain-config>
 </network-security-config>
 """, encoding='ascii')
     apk = project / 'app/build/outputs/apk/debug/app-debug.apk'

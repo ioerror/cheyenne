@@ -216,21 +216,30 @@ class UnixPhoneHandler(PhoneHandler):
         return 'cheyenne_0'
 
 
+class AndroidPhoneHandler(UnixPhoneHandler):
+    scheme = 'http'
+
+    def reply(self, status, data=b'', kind='text/plain'):
+        if kind == 'text/html':
+            data = data.replace(b'</head>', b'<script src="/js/android.js"></script></head>', 1)
+        super().reply(status, data, kind)
+
+
 class UnixPhoneServer(PhoneServer):
     address_family = getattr(socket, 'AF_UNIX', None)
     request_queue_size = 16
     max_response = 64 * 1024 * 1024
 
-    def __init__(self, root):
+    def __init__(self, root, *, android=False):
         self.directory = tempfile.TemporaryDirectory(prefix='cy-')
         try:
             super().__init__(root)
         except Exception:
             self.directory.cleanup()
             raise
-        self.RequestHandlerClass = UnixPhoneHandler
-        self.host = 'localhost'
-        self.origin = 'cheyenne://' + self.host
+        self.RequestHandlerClass = AndroidPhoneHandler if android else UnixPhoneHandler
+        self.host = '127.0.0.1:8642' if android else 'localhost'
+        self.origin = self.RequestHandlerClass.scheme + '://' + self.host
 
     def server_bind(self):
         path = os.path.join(self.directory.name, 'app')
