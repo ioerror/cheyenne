@@ -2,6 +2,7 @@ import {$,h} from './util.js';
 import {svg} from './track.js';
 
 const icons={
+ shuffle:'M3 6h2c6 0 7 12 13 12h3m-4-4 4 4-4 4M3 18h2q2 0 4-3m5-7q2-2 4-2h3m-4-4 4 4-4 4',
  external:'M6 18 18 6 M7 6H18V17',
  search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0 M16 16l6 6',
  globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2C6 6 6 18 12 22C18 18 18 6 12 2',
@@ -143,6 +144,13 @@ export function explorer(regions,preview,switchView,redraw) {
       place.layers.map(([,title]) => h('span',{},icon(title),title))));
   }
 
+  let previous;
+  function surprise() {
+    const choices = matches.filter(p => p !== previous);
+    previous = choices[Math.floor(Math.random()*choices.length)] || matches[0];
+    choose(previous);
+  }
+
   function render() {
     const offset = list.scrollTop, focus = document.activeElement;
     const focused = list.contains(focus);
@@ -169,6 +177,10 @@ export function explorer(regions,preview,switchView,redraw) {
         'Loading layers...' : 'No layers available. Select Regions to explore the map.'));
     } else {
       if (layer) list.append(button(null,() => tab(true),icon('back'),'All layers'));
+      if (matches.length) {
+        const title = layer ? layer[1] : query ? 'Search results' : 'Places to explore';
+        list.append(h('div',{class:'discover'},heading(title),button(null,surprise,icon('shuffle'),'Surprise me')));
+      }
       const recent = layer || query ? [] : visits().map(item => places.find(p => p.id === item.id)).filter(p => p.region.snapshot);
       if (recent.length) {
         const clear = button('Clear recent regions',() => {
@@ -186,10 +198,10 @@ export function explorer(regions,preview,switchView,redraw) {
           if (place) suggestions.set(place,topic);
         }
       }
-      if (suggestions.size) list.append(heading('Places to explore'));
+      if (recent.length && suggestions.size) list.append(heading('Suggestions'));
       for (const place of suggestions.keys()) list.append(entry(place,suggestions.get(place)));
       const others = matches.filter(p => !recent.includes(p) && !suggestions.has(p));
-      if (others.length) list.append(heading(layer ? layer[1]+' / '+others.length+' regions' : query ? 'Search results' : 'Regions'));
+      if (others.length && (recent.length || suggestions.size)) list.append(heading('More regions'));
       for (const place of others) list.append(entry(place,layer));
       if (!matches.length) list.append(h('p',{},query ? 'No matching regions. Try a different name or code.' : 'No regions available.'));
     }

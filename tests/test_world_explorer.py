@@ -140,3 +140,21 @@ def test_recent_regions(home, phone):
     phone.locator('.destination').first.tap()
     phone.locator('#open-region').tap()
     phone.get_by_text('Regional report').wait_for()
+
+
+@pytest.mark.browser
+def test_surprise_respects_filter(home, phone):
+    _, url = home
+    phone.goto(url + '?simple')
+    phone.get_by_role('button', name='Layers', exact=True).tap()
+    phone.locator('.destination').filter(has_text='Aircraft').tap()
+    random = phone.get_by_role('button', name='Surprise me')
+    random.tap()
+    first = phone.locator('#open-region').get_attribute('href')
+    phone.locator('#destinations > button').first.tap()
+    random.tap()
+    second = phone.locator('#open-region').get_attribute('href')
+    assert {first, second} == {url + code + '/?simple' for code in ('xx', 'yy')}
+    phone.locator('#explore button[aria-label="Regions"]').tap()
+    phone.locator('#explore input').fill('absent')
+    assert not random.count()
