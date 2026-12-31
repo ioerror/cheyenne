@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: ["verify/release-nix"]
   pull_request:
 
 permissions:
