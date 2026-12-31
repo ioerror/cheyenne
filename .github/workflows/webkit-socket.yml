@@ -1,0 +1,18 @@
+name: WebKit socket test
+on:
+  push:
+    branches: ["verify/webkit-socket"]
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check WebKit with a private socket and a custom scheme
+        run: |
+          xcrun swiftc -swift-version 5 -target arm64-apple-macos14.0 tools/WebKitSocket.swift -o "$RUNNER_TEMP/Probe"
+          python3 tools/probe_socket.py "$RUNNER_TEMP/Probe"
