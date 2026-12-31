@@ -11,6 +11,7 @@ export function regional(snapshot, {replay=false} = {}) {
 }
 
 function writer(root, node, region) {
+  const phone = document.documentElement.hasAttribute('data-phone');
   const box = node('section');
   box.id = 'rule-editor';
   const notice = node('p','Read area rules...');
@@ -34,13 +35,13 @@ function writer(root, node, region) {
       const response = await fetch(url,options);
       if (!response.ok) {
         if (response.status === 401) items.replaceChildren();
-        notice.textContent = response.status === 403 ? 'Check the writer account.' : 'Check the area and writer access.';
+        notice.textContent = phone ? 'Cannot update the area rules.' : response.status === 403 ? 'Check the writer account.' : 'Check the area and writer access.';
         return;
       }
       const result = await response.json();
       if (!box.isConnected || !endpoint() || current?.region.id !== region) return;
       render(result.rules);
-      notice.textContent = body ? 'Area rules changed. The next update uses the new rules.' : 'Changes apply to all readers.';
+      notice.textContent = body ? 'Area rules changed. The next update uses the new rules.' : phone ? 'Changes apply on this device.' : 'Changes apply to all readers.';
     } catch {
       notice.textContent = 'Cannot load the area rules.';
     }
@@ -85,8 +86,8 @@ function writer(root, node, region) {
       options.append(holder);
     }
     form.append(options);
-    const user = field('user','Writer name','text');
-    const password = field('password','Writer password','password');
+    const user = !phone && field('user','Writer name','text');
+    const password = !phone && field('password','Writer password','password');
     const save = node('button','Apply');
     save.type = 'submit';
     form.append(save);
@@ -103,10 +104,12 @@ function writer(root, node, region) {
       const change = action === 'old' ? {action:'remove',name:rows[index].name} :
         {action:'save',name:name.value.trim(),kind:kind.value,points:areas[index].points,dwell:Number(dwell.value),
           events:[...options.querySelectorAll(':checked')].map(input => input.value)};
-      const value = password.value;
-      password.value = '';
+      if (!phone) {
+        Object.assign(change,{user:user.value,password:password.value});
+        password.value = '';
+      }
       save.disabled = true;
-      await request({...change,user:user.value,password:value});
+      await request(change);
       save.disabled = false;
     };
     items.append(form);

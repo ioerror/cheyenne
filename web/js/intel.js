@@ -684,7 +684,7 @@ export function showTab(which) {
   if (which === 'intel') { intel.unseen = 0; renderBadge(); }
 }
 
-export async function initIntel() {
+export async function initIntel(offline = false) {
   prefs.load();
   addLayers();
   setVisible(false);
@@ -693,6 +693,7 @@ export async function initIntel() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#pane-intel').hidden) { intel.unseen = 0; renderBadge(); } });
   render();
   every(5 * 60000, () => { rebuild(); if (intel.view === 'feed') renderHead(); }, { when: () => intel.on });   // age the markers
+  if (offline) return;
   try {
     const res = await getJSON('/api/intel?peek=1&since=999999999');
     if (res.enabled) { await setIntel(true); showTab('intel'); }

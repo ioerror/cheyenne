@@ -59,6 +59,7 @@ export function localBoardStyle(land) {
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': INK.water } },
       { id: 'land', type: 'fill', source: 'land', paint: { 'fill-color': INK.land } },
+      { id: ANCHOR_IMAGERY, type: 'background', layout: { visibility: 'none' } },
       ...coast.map(({ id, type, paint }) => ({ id, type, paint, source: 'land' })),
       { id: ANCHOR_OVERLAY, type: 'background', layout: { visibility: 'none' } },
     ],

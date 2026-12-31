@@ -375,9 +375,13 @@ export function quakeSummary() {
   return { count: quakes.list.length, win: quakes.win, min: quakes.min, largest: big };
 }
 
-export function initQuakes() {
+export function initQuakes(offline = false) {
   addLayers();
   render();
+  if (offline) {
+    setLamp('quakes', '', 'Live data is off');
+    return;
+  }
   setLamp('quakes', quakes.th ? 'busy' : '', quakes.th ? 'checking' : 'alerts off');
   setTimeout(pollAlerts, 2500);
   every(ALERT_POLL_MS, pollAlerts, { background: true });          // alerts must reach a background tab

@@ -101,14 +101,26 @@ async function boot() {
   if (hash.ahead) S.futureDays = hash.ahead[0];
   if (hash.from && hash.to) { S.custom = true; S.from = hash.from; S.to = hash.to; }
 
+  const phone = document.documentElement.hasAttribute('data-phone') && await import('./phone.js');
+  const offline = phone && !(await phone.online);
+  let land;
+  if (offline) {
+    land = await getJSON('/dynamic/world/world-assets/land.geojson').catch(() => ({type: 'MultiPolygon', coordinates: []}));
+    for (const button of document.querySelectorAll('button[id^=btn-base-]')) button.disabled = true;
+    bootLine('OFFLINE / ENABLE LIVE DATA IN OPTIONS');
+  }
   bootLine('RAISING BOARD: VECTOR BASEMAP, GLOBE PROJECTION');
-  bootLine('ACQUIRING ORBITAL ELEMENTS FROM CELESTRAK');
-  setLamp('orbit', 'busy');
+  if (!offline) {
+    bootLine('ACQUIRING ORBITAL ELEMENTS FROM CELESTRAK');
+    setLamp('orbit', 'busy');
+  }
   const [, fleetResult] = await Promise.all([
-    initGlobe(hash.ll ? { lat: hash.ll[0], lon: hash.ll[1], zoom: hash.z ? hash.z[0] : 5 } : null),
-    loadFleet().then(() => null, (e) => e),
+    initGlobe(hash.ll ? { lat: hash.ll[0], lon: hash.ll[1], zoom: hash.z ? hash.z[0] : 5 } : null, land, true),
+    !offline && loadFleet().then(() => null, (e) => e),
   ]);
-  if (fleetResult) {
+  if (offline) {
+    setLamp('orbit', '', 'Live data is off');
+  } else if (fleetResult) {
     bootLine(`ORBITAL ELEMENTS UNAVAILABLE: ${fleetResult.message}`, 'bad');
     setLamp('orbit', 'down', fleetResult.message);
   } else {
@@ -122,7 +134,7 @@ async function boot() {
   initFirms();
   initAis();
   initAdsb();
-  initQuakes();
+  initQuakes(offline);
   initGround();
   initShips();
   initBurns();
@@ -131,7 +143,7 @@ async function boot() {
   initDraw();
   initAnnotations();
   initUI();
-  initIntel();
+  initIntel(offline);
   initCards();
   initInvestigations({ mapCard: openMapCard });
   initWeather();
@@ -161,26 +173,26 @@ async function boot() {
 
   startLoop((now) => emit('tick', now));
 
-  if (hash.bm) {
+  if (!offline && hash.bm) {
     const meteo = hash.bm.match(/^(?:meteo|live)(?:-(\w+))?$/);          // "live-" is the old name
     if (meteo) emit('set-basemap', ['meteo', METEO[meteo[1]] ? meteo[1] : undefined]);
     else if (hash.bm === 'imagery' || IMAGERY[hash.bm]) emit('set-basemap', ['imagery', IMAGERY[hash.bm] ? hash.bm : 'esri']);
   }
-  if (hash.fire) {
+  if (!offline && hash.fire) {
     const [win, src] = hash.fire.split('-');
     if (['24h', '48h', '7d'].includes(win)) setFirms({ on: true, win, src: ['viirs', 'modis'].includes(src) ? src : 'all' });
   }
-  if (hash.eq) {
+  if (!offline && hash.eq) {
     const [win, min] = hash.eq.split('-');
     setQuakes({ on: true, win: ['hour', 'day', 'week', 'month'].includes(win) ? win : 'day', min: ['all', '2.5', '4.5'].includes(min) ? min : '2.5' });
   }
-  if (hash.cam) setCams({ on: true, show: ['all', 'video', 'live'].includes(hash.cam) ? hash.cam : 'all' });
-  if (hash.air) setAdsb({ on: true, trails: hash.air.includes('t'), colour: hash.air.includes('a') ? 'alt' : 'type', ground: !hash.air.includes('g') });
-  if (hash.ais) setAis({ on: true, ships: hash.ais.includes('s'), cov: hash.ais.includes('c') });
+  if (!offline && hash.cam) setCams({ on: true, show: ['all', 'video', 'live'].includes(hash.cam) ? hash.cam : 'all' });
+  if (!offline && hash.air) setAdsb({ on: true, trails: hash.air.includes('t'), colour: hash.air.includes('a') ? 'alt' : 'type', ground: !hash.air.includes('g') });
+  if (!offline && hash.ais) setAis({ on: true, ships: hash.ais.includes('s'), cov: hash.ais.includes('c') });
   if (hash.tgt) { S.target = hash.tgt; S.aoiMode = 'target'; if (hash.area) S.targetArea = hash.area; emit('aoi'); }
   if (hash.c && S.cons.has(hash.c)) setActive(hash.c);
 
-  bootLine('BOARD LIVE', 'ok');
+  bootLine(offline ? 'BOARD OFFLINE' : 'BOARD LIVE', 'ok');
   setTimeout(bootDone, fleetResult ? 1800 : 500);
   if (fleetResult) toast('NO ORBITAL ELEMENTS: SATELLITE PLOTS OFFLINE', true, 6000);
 

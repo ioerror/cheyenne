@@ -165,7 +165,7 @@ function addBoardLayers(local) {
 
 // ---------------------------------------------------------------- lifecycle
 
-export function initGlobe(view, land) {
+export function initGlobe(view, land, fullBoard = !land) {
   return new Promise((resolve, reject) => {
     map = new maplibregl.Map({
       container: 'globe',
@@ -177,7 +177,7 @@ export function initGlobe(view, land) {
       dragRotate: true, maxPitch: 50,
       fadeDuration: 120,
     });
-    if (!land) map.setPadding(boardPadding());
+    if (fullBoard) map.setPadding(boardPadding());
     map.on('styleimagemissing', (e) => {
       if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
@@ -188,9 +188,9 @@ export function initGlobe(view, land) {
     });
     map.on('webglcontextlost', () => empty.clear());
     map.on('load', () => {
-      if (!land) addIcons();
-      addBoardLayers(land);
-      if (!land) initMeteo(map);
+      if (fullBoard) addIcons();
+      addBoardLayers(!fullBoard);
+      if (fullBoard) initMeteo(map);
       updateNight(Date.now());
       settled = true;
       resolve(map);
