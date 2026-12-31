@@ -5,10 +5,13 @@
 body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 header,.line,.tabs,.inputs,#tools,#facts,#days,button,.tag{display:flex;align-items:center}
 header{height:64px;flex-shrink:0;border-bottom:1px solid var(--line);padding:0 20px;gap:12px}
-#world{display:flex;align-items:center;gap:5px;min-height:44px;color:var(--sea);font-size:14px;text-decoration:none}
+#world{display:flex;flex:none;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;color:var(--sea);font-size:14px;text-decoration:none}
 #world svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.6}
 #world:not([hidden])~img,#world:not([hidden])~strong{display:none}
-@media(max-width:375px){#world span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+@media(max-width:410px){
+  #world svg{display:none}
+  #world::before{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
+}
 header strong{letter-spacing:-.7px;font-size:21px}
 #region{padding-left:16px;margin-left:4px;border-left:1px solid var(--line);font-size:18px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #area{flex:none;min-height:44px;background:transparent;border:0;color:var(--sea);white-space:nowrap}
@@ -348,8 +351,10 @@ body.compact header{height:48px;display:flex;align-items:center;flex-wrap:nowrap
 .compact #credits a{color:#a1c8cc}
 .compact #credits a.overdue{color:var(--amber)}
 body.compact.map-only header{height:0;padding:0;border:0}
-body.map-only header>:not(#map-toggle),body.map-only #workspace #tools,body.map-only #workspace #facts,body.map-only #workspace #scale>*,body.map-only #map .maplibregl-ctrl-top-right{display:none}
-body.map-only #map-toggle{position:fixed;right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));z-index:8;border-radius:50%;background:#102332f5;border:1px solid #496677;box-shadow:0 3px 12px #02091166}
+body.map-only header>:not(#map-toggle,#world),body.map-only #workspace #tools,body.map-only #workspace #facts,body.map-only #workspace #scale>*,body.map-only #map .maplibregl-ctrl-top-right{display:none}
+body.map-only #map-toggle,body.map-only #world{position:fixed;top:calc(10px + env(safe-area-inset-top));z-index:8;background:#102332f5;border:1px solid #496677;box-shadow:0 3px 12px #02091166}
+body.map-only #map-toggle{right:calc(10px + env(safe-area-inset-right));border-radius:50%}
+body.map-only #world{left:calc(10px + env(safe-area-inset-left));padding:0 10px;border-radius:12px}
 body.compact.map-only #workspace #scale{visibility:hidden;pointer-events:none;height:0;padding:0;border:0}
 body.compact.inspecting #workspace :is(#tools,#scale){display:none}
 #panel:has(.map-stats){padding:17px 15px calc(17px + env(safe-area-inset-bottom));max-height:90dvh;overscroll-behavior:contain}
@@ -393,9 +398,10 @@ body.compact.inspecting #workspace :is(#tools,#scale){display:none}
 .stat-grid [data-stat*=anomaly] b{color:#ff9daf}
 .stat-grid [data-stat*=internet] b{font-size:12px}
 @media(max-width:500px){
-  .compact #world span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-  .compact #world{min-width:30px}
+  body.compact header{padding-inline:6px;gap:4px}
   .compact #region{padding:0;margin:0;border:0}
+  .compact #area{max-width:68px;white-space:normal;padding-inline:2px}
+  .compact #live-counts button{padding-inline:3px}
 }
 @media(max-width:365px){
   .compact #live-counts #hud-notams{display:none}
