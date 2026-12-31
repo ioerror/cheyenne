@@ -3,6 +3,11 @@ from importlib import import_module
 import os
 from pathlib import Path
 import sys
+from threading import Lock
+
+
+_lock = Lock()
+_site = None
 
 
 def start(data, cache, port=8642):
@@ -19,6 +24,22 @@ def start(data, cache, port=8642):
         raise RuntimeError('Restart the app to change storage.')
     world = mobile_regions.prepare(data)
     return mobile_server.PhoneServer(world, port).start()
+
+
+def attach(data, cache):
+    global _site
+    with _lock:
+        if _site is None:
+            _site = start(data, cache)
+        return _site
+
+
+def stop(is_current):
+    global _site
+    with _lock:
+        if _site is not None and is_current():
+            _site.stop()
+            _site = None
 
 
 def permitted(origin, url):
@@ -45,21 +66,25 @@ def main():
         async def on_running(self):
             try:
                 platform = import_module('._' + current_platform.lower(), __package__)
-                self.site = await asyncio.to_thread(start, self.paths.data, self.paths.cache)
+                self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache)
+                if self is not toga.App.app:
+                    return
                 view = toga.WebView(on_navigation_starting=self.navigate)
                 await open_board(view, self.site, platform.authenticate)
-                self.main_window.content = view
-            except Exception:
+                if self is toga.App.app:
+                    self.main_window.content = view
+            except Exception as error:
                 await self.close_site()
-                self.main_window.content = toga.Label('Cannot open the local maps. Restart the app.')
+                if self is toga.App.app:
+                    message = f'Cannot open the local maps ({type(error).__name__}). Restart the app.'
+                    self.main_window.content = toga.Label(message)
 
         def navigate(self, widget, url, **kwargs):
-            return self.site is not None and permitted(self.site.origin, url)
+            return self is toga.App.app and self.site is not None and permitted(self.site.origin, url)
 
         async def close_site(self):
-            site, self.site = self.site, None
-            if site is not None:
-                await asyncio.to_thread(site.stop)
+            self.site = None
+            await asyncio.to_thread(stop, lambda: self is toga.App.app)
 
         async def on_exit(self):
             await self.close_site()

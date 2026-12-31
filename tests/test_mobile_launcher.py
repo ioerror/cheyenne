@@ -75,12 +75,13 @@ def test_failed_session_closes_the_socket(monkeypatch):
         raise RuntimeError()
 
     site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test', stop=Mock())
-    toga = SimpleNamespace(App=object, WebView=lambda **kwargs: object(), Label=str)
+    toga = SimpleNamespace(App=type("App", (), {}), WebView=lambda **kwargs: object(), Label=str)
     monkeypatch.setitem(sys.modules, 'toga', toga)
     monkeypatch.setitem(sys.modules, 'toga.platform', SimpleNamespace(current_platform='android'))
     monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(authenticate=fail))
     monkeypatch.setattr(app, 'start', lambda *_: site)
     phone = app.main()
+    toga.App.app = phone
     phone.main_window = SimpleNamespace()
     phone.paths = SimpleNamespace(data=None, cache=None)
     phone.on_exit = lambda command: None
@@ -88,3 +89,76 @@ def test_failed_session_closes_the_socket(monkeypatch):
     assert phone.site is None
     site.stop.assert_called_once_with()
     assert 'Restart' in phone.main_window.content
+
+
+def test_recreate_during_startup(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from unittest.mock import Mock
+
+    loading, ready = Event(), Event()
+    site = Mock()
+
+    def launch(data, cache):
+        loading.set()
+        assert ready.wait(5)
+        return site
+
+    create = Mock(side_effect=launch)
+    monkeypatch.setattr(app, 'start', create)
+    monkeypatch.setattr(app, '_site', None)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(app.attach, 'data', 'cache')
+        assert loading.wait(5)
+        second = pool.submit(app.attach, 'data', 'cache')
+        ready.set()
+        assert first.result() is second.result() is site
+    create.assert_called_once_with('data', 'cache')
+    app.stop(lambda: True)
+    app.stop(lambda: True)
+    site.stop.assert_called_once_with()
+    assert app._site is None
+
+
+def test_old_window_cannot_stop_a_new_window(monkeypatch):
+    import sys
+    from unittest.mock import Mock
+
+    async def accept(*args):
+        return None
+
+    site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test', stop=Mock())
+    create = Mock(return_value=site)
+    toga = SimpleNamespace(App=type('App', (), {}), WebView=SimpleNamespace)
+    monkeypatch.setitem(sys.modules, 'toga', toga)
+    monkeypatch.setitem(sys.modules, 'toga.platform', SimpleNamespace(current_platform='android'))
+    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(authenticate=accept))
+    monkeypatch.setattr(app, 'start', create)
+    monkeypatch.setattr(app, '_site', None)
+
+    def open_window():
+        window = app.main()
+        toga.App.app = window
+        window.main_window = SimpleNamespace()
+        window.paths = SimpleNamespace(data='data', cache='cache')
+        asyncio.run(window.on_running())
+        return window
+
+    first = open_window()
+    queued = []
+
+    async def delay(function, *args):
+        queued.append((function, args))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, 'to_thread', delay)
+        asyncio.run(first.on_exit())
+    second = open_window()
+    function, args = queued.pop()
+    function(*args)
+    site.stop.assert_not_called()
+    create.assert_called_once_with('data', 'cache')
+    assert not first.navigate(None, site.origin + '/')
+    assert second.navigate(None, site.origin + '/')
+    asyncio.run(second.on_exit())
+    site.stop.assert_called_once_with()
