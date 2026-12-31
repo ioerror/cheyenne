@@ -2,6 +2,7 @@ import {worldClouds} from './world-clouds.js';
 import {worldImagery} from './world-imagery.js';
 import {worldBorders} from './world-borders.js';
 import {orbits} from './orbits.js';
+import {explorer} from './explore.js';
 import {worldArea} from './world-area.js';
 import {cameraControls,fitFlight,projector} from './perspective.js';
 import {initGlobe, map, setGridVisible, updateNight} from './globe.js';
@@ -30,7 +31,7 @@ $('#world-layers').onclick = () => {
   options.scrollTop += craft.getBoundingClientRect().top - top - 32;
 };
 const regions = [...document.querySelectorAll('#regions a')].map(link => ({
-  link, code:link.dataset.code, center:[+link.dataset.lon,+link.dataset.lat], reports:[], sources:[]
+  link, url:link.href, code:link.dataset.code, center:[+link.dataset.lon,+link.dataset.lat], reports:[], sources:[]
 }));
 const layers = new Map([['aviation','Aircraft'],['maritime','Ships'],['hazards','Hazards']]);
 const disabled = new Set(optionalLayers);
@@ -51,7 +52,7 @@ const drawTraffic = trafficLayer(host, show, (locate,visible) => {
   }
 },drawWorldCountries);
 const origin = regions.length === 1 ? regions[0].center : [0,20];
-let points = [], traffic = new Map(), view;
+let points = [], traffic = new Map(), view, explore;
 const observationCounts = new Map();
 let observations = [], expiresAt = Infinity;
 const limits = h('div',{id:'world-limits'});
@@ -235,6 +236,7 @@ function drawLimits(width,height) {
 
 function draw() {
   if (!view || host.classList.contains('moving') || document.hidden) return;
+  if (explore?.open) return explore.draw(view);
   if (!currentTrack) area.draw(view);
   orbitView.draw();
   const w = host.clientWidth, height = host.clientHeight;
@@ -322,6 +324,7 @@ function reportKey(row) {
 }
 
 function refresh() {
+  if (explore?.open) explore.update();
   const now = Math.floor(Date.now()/1000);
   expiresAt = Infinity;
   const expire = time => { if (time > now && time < expiresAt) expiresAt = time; };
@@ -505,7 +508,7 @@ async function read(url) {
 
 async function load(region) {
   try {
-    const url = region.link.href;
+    const url = region.url;
     const latest = await read(url + 'data/latest.json');
     if (latest.version !== 1 || !/^data\/snapshots\/[0-9a-f]{16}\.json$/.test(latest.snapshot)) throw Error();
     const changed = latest.snapshot !== region.snapshot;
@@ -705,6 +708,7 @@ function flat(land) {
       zoom = 1;
       paint();
     },
+    preview:xy => {center = xy;zoom = 2;paint();},
     focus:xy => {center = xy;zoom = 32;paint();}
   };
 }
@@ -717,7 +721,7 @@ async function globe(land, signal) {
     document.head.append(script);
   });
   if (signal.aborted) throw Error();
-  const initialZoom = () => Math.max(0,Math.log2(Math.min(host.clientWidth,host.clientHeight)/208));
+  const initialZoom = () => Math.max(0,Math.log2(Math.min(host.clientWidth,host.clientHeight)/(explore.open ? 176 : 208)));
   let saved;
   const ready = initGlobe({lon:origin[0],lat:origin[1],zoom:initialZoom()},land);
   if (matchMedia('(pointer:coarse)').matches && devicePixelRatio > 1.5) map?.setPixelRatio?.(1.5);
@@ -767,7 +771,7 @@ async function globe(land, signal) {
       return Math.hypot(q.x-xy[0],q.y-xy[1]) <= 2 ? p.toArray() : null;
     },
     center:() => map.getCenter().toArray(),project:projector(map),
-    paint:() => {setGridVisible(grid);S.showNight = night;updateNight(Date.now());draw();},
+    paint:() => {setGridVisible(grid && !explore.open);S.showNight = night;updateNight(Date.now());draw();},
     zoomRatio:() => 2 ** (map.getZoom()-initialZoom()),
     zoom:n => map.zoomTo(map.getZoom()+n),
     reset() {
@@ -775,13 +779,15 @@ async function globe(land, signal) {
       map.resize();
       map.jumpTo({center:origin,zoom:initialZoom(),bearing:0,pitch:0,roll:0});
     },
+    preview:xy => map.easeTo({center:xy,zoom:initialZoom()+0.22,bearing:0,pitch:0,duration:650}),
     focus:xy => map.easeTo({center:xy,zoom:7})
   };
 }
 
 function flatMode() {
   const mode = $('#world-mode');
-  mode.href = './';
+  for (const region of regions) region.link.href = region.url + '?simple';
+  mode.href = './#full';
   mode.textContent = simple ? 'Use globe' : 'Flat map in use / Try the globe again';
   delete host.dataset.loadingGlobe;
   scheduleDraw();
@@ -861,6 +867,15 @@ function tick() {
 
 if (host.hasAttribute('data-satellite')) worldImagery(host,() => view);
 if (host.hasAttribute('data-infrared')) worldClouds(host,() => view,read);
+explore = explorer(regions,xy => {
+  if (xy) view?.preview(xy);
+  else view?.reset();
+},() => {
+  inspection.close();
+  if (view?.camera) map.resize();
+  view?.paint();
+  refresh();
+},scheduleDraw);
 tick();
 setInterval(tick,1000);
 reload();

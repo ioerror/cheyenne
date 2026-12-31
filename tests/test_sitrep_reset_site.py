@@ -40,7 +40,7 @@ def test_reset_view(site, monkeypatch, suffix):
         api.expect(page.locator('#category')).to_have_value('')
         api.expect(page.locator('.vehicle.located')).to_have_count(0)
         assert marker_positions(page) == pytest.approx(initial, abs=.1)
-        page.goto(url + suffix)
+        page.goto(url + suffix + '#full')
 
         def world_ready():
             page.wait_for_selector('#flat' if suffix else '#globe canvas')

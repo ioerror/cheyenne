@@ -35,7 +35,7 @@ def test_flight_link_layers(site, monkeypatch):
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         for path in ('xx/', ''):
-            page.goto(url + path + '?simple')
+            page.goto(url + (path + '?simple' if path else '?simple#full'))
             plane = page.locator('#map .vehicle')
             api.expect(plane).to_have_count(1)
             api.expect(plane.locator('.link-ring')).to_have_count(0)

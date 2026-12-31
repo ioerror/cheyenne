@@ -54,7 +54,7 @@ def test_circling_details(site, monkeypatch, suffix):
             page.locator('#close').tap()
         page.locator('#map .vehicle[data-kind=military]').tap()
         assert not page.locator('#detail .circling-note').count()
-        page.goto(url + suffix)
+        page.goto(url + suffix + '#full')
         page.wait_for_selector('#flat' if suffix else '#globe canvas')
         if not suffix:
             page.locator('#flat').wait_for(state='detached')

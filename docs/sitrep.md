@@ -59,7 +59,7 @@ python3 publish.py --region private/region.json --output dist/region
 
 **World map**
 
-Export each region to a separate directory under `dist/world` with `--world`. The globe shows only the regions you publish.
+Export each region to a separate directory under `dist/world` with `--world`. The globe shows only the regions you publish. Select a region or layer to explore it. Select **Open full map** or add `#full` to the URL to use the tracking board.
 
 ```sh
 python3 tools/prepare_world.py --output dist/world --land .cache/sitrep/ne_10m_land.zip

@@ -28,13 +28,15 @@ def test_close_region_pins(site, monkeypatch, suffix):
         page.set_default_timeout(10000)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(url + suffix)
+        page.goto(url + suffix + '#full')
         page.wait_for_selector('#flat' if suffix else '#globe canvas')
         if not suffix:
             page.locator('#flat').wait_for(state='detached')
         pins = page.locator('#pins .region-pin')
         api.expect(pins).to_have_count(2)
-        api.expect(page.locator('#world-mode')).to_have_text('Use globe' if suffix else 'Use flat map')
+        mode = page.locator('#world-mode')
+        api.expect(mode).to_have_text('Use globe' if suffix else 'Use flat map')
+        api.expect(mode).to_have_js_property('href', url + ('#full' if suffix else '?simple#full'))
         options = page.locator('#world-options')
         size = page.locator('#map').bounding_box()['height']
         page.locator('#world-toggle').tap()
@@ -58,6 +60,6 @@ def test_close_region_pins(site, monkeypatch, suffix):
                 (Math.abs(boxes[0].x-boxes[1].x) >= 44 || Math.abs(boxes[0].y-boxes[1].y) >= 44);
             }""")
         page.locator('#pins').get_by_role('link', name='YY Area two').tap()
-        page.wait_for_url(url + 'yy/')
+        page.wait_for_url(url + 'yy/' + suffix)
         assert not errors
         browser.close()

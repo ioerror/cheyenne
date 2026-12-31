@@ -33,7 +33,7 @@ def test_select_published_area(site, monkeypatch, suffix):
         page = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(url + suffix)
+        page.goto(url + suffix + '#full')
         page.locator('#flat' if suffix else '#globe canvas').wait_for()
         if not suffix:
             page.locator('#flat').wait_for(state='detached')
