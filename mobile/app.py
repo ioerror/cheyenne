@@ -14,7 +14,7 @@ def use_socket(data):
     marker = data / 'board-unix'
     if marker.is_file():
         return True
-    if (data / 'world').exists():
+    if any((data / name).exists() for name in ('world', 'profiles', 'data')):
         return False
     marker.touch(mode=0o600, exist_ok=False)
     return True

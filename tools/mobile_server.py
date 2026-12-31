@@ -222,7 +222,7 @@ class UnixPhoneServer(PhoneServer):
     max_response = 64 * 1024 * 1024
 
     def __init__(self, root):
-        self.directory = tempfile.TemporaryDirectory(prefix='cheyenne-')
+        self.directory = tempfile.TemporaryDirectory(prefix='cy-')
         try:
             super().__init__(root)
         except Exception:
@@ -233,7 +233,7 @@ class UnixPhoneServer(PhoneServer):
         self.origin = 'cheyenne://' + self.host
 
     def server_bind(self):
-        path = os.path.join(self.directory.name, 'board.sock')
+        path = os.path.join(self.directory.name, 'app')
         self.server_name, self.server_port = 'localhost', 0
         self.server_address = path if len(os.fsencode(path)) < 104 else None
         if self.server_address:

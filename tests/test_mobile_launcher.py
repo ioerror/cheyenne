@@ -73,8 +73,9 @@ for _ in range(2):
 ''', str(bundle.parent), str(apple)], cwd=tmp_path, check=True, timeout=30)
 
 
-def test_existing_profile_keeps_its_address(tmp_path):
-    (tmp_path / 'world').mkdir()
+@pytest.mark.parametrize('folder', ['world', 'profiles', 'data'])
+def test_existing_profile_keeps_its_address(tmp_path, folder):
+    (tmp_path / folder).mkdir()
     assert not app.use_socket(tmp_path)
     assert not (tmp_path / 'board-unix').exists()
 
