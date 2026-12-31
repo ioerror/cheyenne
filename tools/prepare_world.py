@@ -56,6 +56,13 @@ def reports(output):
 
 
 def coastline(land):
+    if land is None:
+        return dict(type='MultiPolygon', coordinates=[])
+    if land.suffix == '.geojson':
+        from sitrep.products import _read
+        from sitrep.regions import read_boundary
+        return read_boundary(json.loads(_read(land, 16 * 1024 * 1024)))
+
     import shapefile
     from shapely import get_parts, union_all
     from shapely.geometry import shape

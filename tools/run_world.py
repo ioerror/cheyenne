@@ -1,14 +1,12 @@
 import argparse
 from collections import deque
 from contextlib import closing
-import fcntl
 import hashlib
 from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import ssl
-import subprocess
 import sys
 import tempfile
 import threading
@@ -102,6 +100,8 @@ def login(state, reset):
 
 
 def certificate(state):
+    import subprocess
+
     key, cert = state / 'localhost.key', state / 'localhost.crt'
     if not key.exists() or not cert.exists() or subprocess.run(
             ['openssl', 'x509', '-in', cert, '-noout', '-checkend', '86400'],
@@ -198,6 +198,8 @@ def private(folder):
 
 
 def run(args):
+    import fcntl
+
     state = private(os.getenv('XDG_STATE_HOME') or Path.home() / '.local/state')
     cache = private(os.getenv('XDG_CACHE_HOME') or Path.home() / '.cache')
     os.environ.update(CHEYENNE_STATE=str(state), CHEYENNE_CACHE=str(cache))
@@ -231,6 +233,8 @@ def run(args):
 
 
 def main():
+    import subprocess
+
     parser = argparse.ArgumentParser(description='Run the regional globe and flight log.')
     parser.add_argument('--offline', action='store_true', help='Use saved maps and reports only.')
     parser.add_argument('--port', type=int, default=9443)

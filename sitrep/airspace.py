@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 import re
-import subprocess
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
@@ -205,8 +205,10 @@ def restrictions(config, fetch):
 
 
 def pdf_text(body):
-    if not body.startswith(b'%PDF-'):
+    if not body.startswith(b'%PDF-') or sys.platform in ('android', 'ios') or hasattr(sys, 'getandroidapilevel'):
         return ''
+    import subprocess
+
     try:
         result = subprocess.run(['pdftotext', '-f', '1', '-l', '3', '-layout', '-', '-'],
                                 input=body, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
