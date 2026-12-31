@@ -195,14 +195,17 @@ class Reader(BaseHTTPRequestHandler):
             self.reply(401)
             return False
         if self.command == 'POST':
-            lengths = self.headers.get_all('Content-Length', [])
-            self.body = None
-            if (len(lengths) == 1 and re.fullmatch('[0-9]{1,4}', lengths[0])
-                    and 'Transfer-Encoding' not in self.headers and 'Expect' not in self.headers):
-                body = self.rfile.read(int(lengths[0]))
-                if len(body) == int(lengths[0]):
-                    self.body = body
+            self.read_body()
         return True
+
+    def read_body(self):
+        lengths = self.headers.get_all('Content-Length', [])
+        self.body = None
+        if (len(lengths) == 1 and re.fullmatch('[0-9]{1,4}', lengths[0])
+                and 'Transfer-Encoding' not in self.headers and 'Expect' not in self.headers):
+            body = self.rfile.read(int(lengths[0]))
+            if len(body) == int(lengths[0]):
+                self.body = body
 
     def file(self, path):
         if path in ('/', '/dynamic', '/dynamic/', WORLD[:-1]):
@@ -294,12 +297,20 @@ class Reader(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    scheme = 'https'
+
+    def can_edit(self, change):
+        user = change.pop('user')
+        password = change.pop('password')
+        return (user == 'writer' and isinstance(password, str)
+                and secrets.compare_digest(digest(password), self.server.users['writer']))
+
     def do_POST(self):
         area = self.path == FLIGHTS + 'areas.json'
         if not self.server.archive or (not area and self.path != FLIGHTS + 'change.json'):
             return self.reply(404)
         host = self.headers.get_all('Host', [])
-        if (len(host) != 1 or self.headers.get_all('Origin') != ['https://' + host[0]]
+        if (len(host) != 1 or self.headers.get_all('Origin') != [self.scheme + '://' + host[0]]
                 or self.headers.get_all('Content-Type') != ['application/json'] or 'Transfer-Encoding' in self.headers):
             return self.reply(403)
         if area and self.headers.get_all('X-Cheyenne-Watch') != ['1']:
@@ -310,10 +321,7 @@ class Reader(BaseHTTPRequestHandler):
             change = json.loads(self.body.decode('ascii'), object_pairs_hook=unique_fields)
             if not isinstance(change, dict):
                 return self.reply(400)
-            user = change.pop('user')
-            password = change.pop('password')
-            if (user != 'writer' or not isinstance(password, str)
-                    or not secrets.compare_digest(digest(password), self.server.users['writer'])):
+            if not self.can_edit(change):
                 return self.reply(403)
             if area:
                 slug = self.area(change)

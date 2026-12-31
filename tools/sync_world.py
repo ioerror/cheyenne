@@ -3,7 +3,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
@@ -152,6 +151,8 @@ def stage(source, target):
 
 
 def sync(source, host, path):
+    import subprocess
+
     if not re.fullmatch(r'(?:[A-Za-z0-9_][A-Za-z0-9_-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*', host):
         raise ValueError('Use an SSH host or user@host.')
     if not re.fullmatch(r'/?[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*/?', path):
@@ -163,6 +164,8 @@ def sync(source, host, path):
 
 
 def main():
+    import subprocess
+
     parser = argparse.ArgumentParser(description='Send a static world map to an existing server over SSH.')
     parser.add_argument('--source', required=True, type=Path)
     parser.add_argument('--host', required=True)

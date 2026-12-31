@@ -438,7 +438,7 @@ class Pelyr(_ViewSource):
 # --------------------------------------------------------------------------- the store
 
 class AIS:
-    def __init__(self, root, log, ssl_context=None, logger=None):
+    def __init__(self, root, log, ssl_context=None, logger=None, paused=False):
         self.log, self.ssl_context = log, ssl_context
         self.logger = logger         # aislog.Logger, or None when no AIS logger is configured
         self.cov_path = os.path.join(root, "data", "ais-coverage.json")
@@ -454,7 +454,13 @@ class AIS:
         self._started = False
         self._load_coverage()
         self.archive = aisarchive.Archive(root, log)
-        if self.archive.recording():
+        self.pause(paused)
+
+    def pause(self, value):
+        self.paused = value
+        if value:
+            self.stop()
+        elif self.archive.recording():
             self.view = self.archive.union_box()
             self._start()
 
@@ -462,12 +468,14 @@ class AIS:
 
     def active(self):
         """Feeds run while a browser shows AIS, or while a recording area is defined."""
-        return time.time() - self.client_seen < CLIENT_TTL or self.archive.recording()
+        return not self.paused and (self.watched() or self.archive.recording())
 
     def watched(self):
         return time.time() - self.client_seen < CLIENT_TTL
 
     def touch(self, view=None):
+        if self.paused:
+            return
         self.client_seen = time.time()
         if view:
             self.view = tuple(view)

@@ -398,6 +398,26 @@ def local_only(host):
         return False
 
 
+def initialize(host, cache_max_mb, intel_budget, share_ais_logger, mobile=False):
+    global INTEL, AIS, ADSB, OPENDATA, NISAR, METEO, CAMS, KEEPER
+    KEEPER = cachekeeper.CacheKeeper(CACHE, log, max_mb=cache_max_mb)
+    KEEPER.start()
+    INTEL = intel.Intel(STATE, CACHE, http_get, log, ssl_context=SSL_CTX, daily_budget=intel_budget)
+    logger = None if mobile else aislog.from_env(log)
+    if logger and not share_ais_logger and not local_only(host):
+        logger.disable("NOT USED: THIS BOARD IS OPEN TO OTHER MACHINES (START IT WITH --share-ais-logger TO USE IT ANYWAY)")
+        log("ais logger: not used, because --host %s lets other machines reach this board and the logger's data "
+            "is for your use only. Start with --share-ais-logger to use it anyway." % host)
+    elif logger and logger.usable:
+        log("ais logger: using", logger.url)
+    AIS = ais.AIS(STATE, log, ssl_context=SSL_CTX, logger=logger, paused=mobile)
+    ADSB = adsb.ADSB(log, ssl_context=SSL_CTX)
+    NISAR = nisar.Nisar(SSL_CTX, log)
+    OPENDATA = opendata.OpenData(CACHE, http_get, log)
+    METEO = meteo.Meteo(CACHE, log, ssl_context=SSL_CTX)
+    CAMS = ground.Cams(CACHE, log, ssl_context=SSL_CTX)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Cheyenne OSINT tracking board")
     ap.add_argument("--host", default="127.0.0.1", help="interface to bind (default: local only)")
@@ -417,23 +437,7 @@ def main():
         name = name.strip().strip("[]").lower().rstrip(".")
         if name and access.HOST_HEADER.match(name):
             access.ALLOWED_HOSTS.add(name)
-    global INTEL, AIS, ADSB, OPENDATA, NISAR, METEO, CAMS, KEEPER
-    KEEPER = cachekeeper.CacheKeeper(CACHE, log, max_mb=args.cache_max_mb)
-    KEEPER.start()
-    INTEL = intel.Intel(STATE, CACHE, http_get, log, ssl_context=SSL_CTX, daily_budget=args.intel_budget)
-    logger = aislog.from_env(log)
-    if logger and not args.share_ais_logger and not local_only(args.host):
-        logger.disable("NOT USED: THIS BOARD IS OPEN TO OTHER MACHINES (START IT WITH --share-ais-logger TO USE IT ANYWAY)")
-        log("ais logger: not used, because --host %s lets other machines reach this board and the logger's data "
-            "is for your use only. Start with --share-ais-logger to use it anyway." % args.host)
-    elif logger and logger.usable:
-        log("ais logger: using", logger.url)
-    AIS = ais.AIS(STATE, log, ssl_context=SSL_CTX, logger=logger)
-    ADSB = adsb.ADSB(log, ssl_context=SSL_CTX)
-    NISAR = nisar.Nisar(SSL_CTX, log)
-    OPENDATA = opendata.OpenData(CACHE, http_get, log)
-    METEO = meteo.Meteo(CACHE, log, ssl_context=SSL_CTX)
-    CAMS = ground.Cams(CACHE, log, ssl_context=SSL_CTX)
+    initialize(args.host, args.cache_max_mb, args.intel_budget, args.share_ais_logger)
     httpd = ThreadingHTTPServer((args.host, args.port), Handler)
     httpd.daemon_threads = True
     print("CHEYENNE tracking board  ->  http://%s:%d/   (Ctrl-C to stand down)" % (
