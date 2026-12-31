@@ -7,6 +7,7 @@ from tools import stage_mobile
 def sources(tmp_path, monkeypatch):
     tracked = {
         'mobile/__init__.py': '', 'mobile/app.py': 'start', 'mobile/__main__.py': 'main',
+        'mobile/_apple_socket.py': 'bridge',
         'web/index.html': 'board', 'viewer/world.js': 'world', 'tools/mobile_server.py': 'run',
         'tools/mobile_regions.py': 'prepare', 'viewer/world.html': 'world',
         'sitrep/store.py': 'store', 'server.py': 'server', 'web/vendor/licenses/map.txt': 'terms',
@@ -28,7 +29,7 @@ def test_stage_only_source_files(sources):
     folder = stage_mobile.stage(sources)
     assert folder == sources / 'build/mobile/src/cheyenne_phone'
     files = {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob('*') if path.is_file()}
-    assert set(files) == {'__init__.py', '__main__.py', 'app.py', 'server.py', 'tools/__init__.py',
+    assert set(files) == {'__init__.py', '__main__.py', 'app.py', '_apple_socket.py', 'server.py', 'tools/__init__.py',
                           'web/index.html', 'viewer/world.js', 'web/vendor/licenses/map.txt',
                           'tools/mobile_regions.py', 'tools/mobile_server.py', 'viewer/world.html',
                           'sitrep/store.py', 'regions/area.json'}

@@ -11,7 +11,7 @@ MODULES = set('access adsb ais aisarchive aislog cachekeeper common feeds gazett
               'h5lite intel meteo nisar opendata server telegram'.split())
 TOOLS = set('collect_regions mobile_regions mobile_server prepare_imagery prepare_map prepare_world '
             'run_world serve_world sync_world world_borders world_clouds world_imagery'.split())
-LAUNCHER = {'__init__.py', '__main__.py', 'app.py'}
+LAUNCHER = {'__init__.py', '__main__.py', 'app.py', '_apple_socket.py'}
 REQUIRED = LAUNCHER | {'server.py', 'tools/mobile_server.py', 'tools/mobile_regions.py', 'web/index.html', 'viewer/world.html'}
 ASSETS = {
     'web': {'.html'}, 'web/css': {'.css'}, 'web/js': {'.js'},

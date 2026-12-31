@@ -10,7 +10,17 @@ _lock = Lock()
 _site = None
 
 
-def start(data, cache, port=8642):
+def use_socket(data):
+    marker = data / 'board-unix'
+    if marker.is_file():
+        return True
+    if any((data / name).exists() for name in ('world', 'profiles', 'data')):
+        return False
+    marker.touch(mode=0o600, exist_ok=False)
+    return True
+
+
+def start(data, cache, port=8642, *, apple=False):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     data = Path(data).resolve()
     cache = Path(cache).resolve()
@@ -22,15 +32,18 @@ def start(data, cache, port=8642):
 
     if Path(common.STATE) != data or Path(common.CACHE) != cache:
         raise RuntimeError('Restart the app to change storage.')
+    unix_socket = apple and use_socket(data)
     world = mobile_regions.prepare(data)
+    if unix_socket:
+        return mobile_server.UnixPhoneServer(world).start()
     return mobile_server.PhoneServer(world, port).start()
 
 
-def attach(data, cache):
+def attach(data, cache, apple=False):
     global _site
     with _lock:
         if _site is None:
-            _site = start(data, cache)
+            _site = start(data, cache, apple=apple)
         return _site
 
 
@@ -79,8 +92,12 @@ def main():
             try:
                 adapter = 'apple' if current_platform in ('iOS', 'macOS') else current_platform.lower()
                 platform = import_module('._' + adapter, __package__)
-                self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache)
+                self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache, adapter == 'apple')
                 if self is not toga.App.app:
+                    return
+                if self.site.origin.startswith('cheyenne://'):
+                    from ._apple_socket import BoardView
+                    self.main_window.content = BoardView(self.site, self.navigate)
                     return
                 view = toga.WebView(on_navigation_starting=self.navigate)
                 if hasattr(platform, 'watch'):

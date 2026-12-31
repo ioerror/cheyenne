@@ -1299,6 +1299,10 @@ uv run --python 3.12 --group dev --group maps --with briefcase==0.4.8 poe phone 
 The app starts offline. Select **Live data** to allow provider requests.
 Open a region and select **Update region** to collect its reports.
 
+New Mac and iPhone profiles use a private Unix socket. If the file path is
+too long, the app uses an unnamed Unix socket pair. Existing profiles keep
+their local address so you can still open saved browser data.
+
 On a Mac with Xcode and an iOS 17 or later simulator, run
 `uv run --python 3.12 --with briefcase==0.4.8 python tools/check_ios.py`.
 The **iPhone simulator** workflow runs this test on request.

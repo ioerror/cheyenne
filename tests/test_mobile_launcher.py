@@ -34,7 +34,8 @@ def test_wait_for_private_session(success):
         assert view.url is None
 
 
-def test_staged_launcher_runs_in_isolation(tmp_path):
+@pytest.mark.parametrize('apple', [False, True])
+def test_staged_launcher_runs_in_isolation(tmp_path, apple):
     import os
     from pathlib import Path
     import subprocess
@@ -53,18 +54,30 @@ from pathlib import Path
 import sys
 sys.path.insert(0, sys.argv[1])
 from cheyenne_phone import app
+apple = sys.argv[2] == 'True'
 for _ in range(2):
-    site = app.start(Path("state"), Path("cache"), 0)
+    site = app.start(Path("state"), Path("cache"), 0, apple=apple)
     try:
         assert not site.online
         assert len(list(Path("state/profiles").glob("*.json"))) > 0
+        if apple:
+            assert site.origin == "cheyenne://localhost"
+            assert b"data-phone" in site.request("GET", site.origin + "/dynamic/world/", {}, None)[2]
+            continue
         client = HTTPConnection(*site.server_address, timeout=5)
         client.request("GET", "/dynamic/world/", headers={"Cookie": site.cookie.split(";")[0]})
         assert b"data-phone" in client.getresponse().read()
         client.close()
     finally:
         site.stop()
-''', str(bundle.parent)], cwd=tmp_path, check=True, timeout=30)
+''', str(bundle.parent), str(apple)], cwd=tmp_path, check=True, timeout=30)
+
+
+@pytest.mark.parametrize('folder', ['world', 'profiles', 'data'])
+def test_existing_profile_keeps_its_address(tmp_path, folder):
+    (tmp_path / folder).mkdir()
+    assert not app.use_socket(tmp_path)
+    assert not (tmp_path / 'board-unix').exists()
 
 
 def test_failed_session_closes_the_socket(monkeypatch):
@@ -79,7 +92,7 @@ def test_failed_session_closes_the_socket(monkeypatch):
     monkeypatch.setitem(sys.modules, 'toga', toga)
     monkeypatch.setitem(sys.modules, 'toga.platform', SimpleNamespace(current_platform='android'))
     monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(authenticate=fail))
-    monkeypatch.setattr(app, 'start', lambda *_: site)
+    monkeypatch.setattr(app, 'start', lambda *args, **kwargs: site)
     phone = app.main()
     toga.App.app = phone
     phone.main_window = SimpleNamespace()
@@ -99,7 +112,7 @@ def test_recreate_during_startup(monkeypatch):
     loading, ready = Event(), Event()
     site = Mock()
 
-    def launch(data, cache):
+    def launch(data, cache, apple):
         loading.set()
         assert ready.wait(5)
         return site
@@ -113,7 +126,7 @@ def test_recreate_during_startup(monkeypatch):
         second = pool.submit(app.attach, 'data', 'cache')
         ready.set()
         assert first.result() is second.result() is site
-    create.assert_called_once_with('data', 'cache')
+    create.assert_called_once_with('data', 'cache', apple=False)
     app.stop(lambda: True)
     app.stop(lambda: True)
     site.stop.assert_called_once_with()
@@ -157,7 +170,7 @@ def test_old_window_cannot_stop_a_new_window(monkeypatch):
     function, args = queued.pop()
     function(*args)
     site.stop.assert_not_called()
-    create.assert_called_once_with('data', 'cache')
+    create.assert_called_once_with('data', 'cache', apple=False)
     assert not first.navigate(None, site.origin + '/')
     assert second.navigate(None, site.origin + '/')
     asyncio.run(second.on_exit())
