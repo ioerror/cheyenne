@@ -1314,6 +1314,11 @@ Open `build/cheyenne_phone/macos/app/Cheyenne.app` on a Mac with the same
 processor type. The **Mac desktop** workflow tests the app and compares its size,
 start time, memory use, and map speed with Electron.
 
+Run **Desktop app** to build all apps without a release. A `desktop-v*` tag
+also adds the desktop installers, native Mac apps, Python and Nix packages,
+Android files, and iOS archives to a draft release. Sign the Android and iOS
+device builds before installation. Use the simulator archive only in Simulator.
+
 ### Tests
 
 The tests use pytest. The unit and server tests need nothing beyond the tools; the browser tests
