@@ -40,3 +40,27 @@ replace(path, 'boot().catch((e) => {', '''setTimeout(() => {
 }, 15000);
 boot().catch((e) => {
   fetch('/api/status?error=' + encodeURIComponent(String(e).slice(0,200)));''')
+path = Path('web/js/globe.js')
+replace(path, '    map = new maplibregl.Map({', '''    const trace = value => fetch('/api/status?intel=' + encodeURIComponent(String(value).slice(0,300)));
+    window.addEventListener('error', event => trace(event.message + ' ' + event.error?.stack));
+    window.addEventListener('unhandledrejection', event => trace(event.reason));
+    trace(document.visibilityState + ' ' + document.hasFocus());
+    requestAnimationFrame(() => trace('frame'));
+    map = new maplibregl.Map({''')
+replace(path, "    if (fullBoard) map.setPadding(boardPadding());", """    if (fullBoard) map.setPadding(boardPadding());
+    trace('map');
+    map.once('render', () => trace('render'));
+    map.once('styledata', () => trace('styledata'));
+    map.once('sourcedata', () => trace('sourcedata'));
+    map.once('load', () => trace('load'));
+    map.once('webglcontextlost', () => trace('context lost'));
+    map.once('error', e => trace('map error ' + e.error));
+    setTimeout(() => {
+      trace([document.visibilityState,document.hasFocus(),map.loaded(),map.isStyleLoaded(),map.isSourceLoaded('land'),map.getCanvas().width,map.getCanvas().height]);
+      map.resize();
+      map.triggerRepaint();
+    }, 7500);
+    setTimeout(() => {
+      trace('redraw');
+      map.redraw();
+    }, 18000);""")
