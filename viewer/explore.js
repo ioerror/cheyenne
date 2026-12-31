@@ -53,7 +53,7 @@ function changes(counts,before) {
   return notes.join(' / ');
 }
 
-export function explorer(regions,preview,switchView,redraw) {
+export function explorer(regions,preview,switchView,redraw,active) {
   const host = $('#map'), pins = $('#pins');
   const places = regions.map(region => ({
     region, id:region.link.getAttribute('href').split('/')[1], name:region.link.lastChild.textContent.trim(), layers:[]
@@ -96,13 +96,15 @@ export function explorer(regions,preview,switchView,redraw) {
   const more = button(null,() => expand(!expanded));
   const tabs = h('div',{class:'choices'},placesTab,layersTab,more);
   const tools = h('div',{id:'explore-tools'});
-  const hint = h('span');
+  const hint = h('span'), health = h('span',{id:'feed-health'});
+  const boardHealth = h('div',{id:'board-health'});
+  $('#status').after(boardHealth);
   const mode = h('a');
   const reset = button('Reset view',() => {tab(false);preview();},icon('reset'));
   const change = h('a',{id:'switch-view'});
   $('#topbar').append(change);
   host.append(tools);
-  tools.append(hint,mode,reset);
+  tools.append(h('div',{},hint,health),mode,reset);
   host.after(panel);
   panel.append(tabs,field,list);
   const open = () => location.hash !== '#full';
@@ -141,6 +143,33 @@ export function explorer(regions,preview,switchView,redraw) {
     return item;
   }
 
+  function freshness() {
+    const now = Math.floor(Date.now()/1000);
+    const entries = [];
+    let waiting = 0;
+    for (const {region} of selected && open() ? [selected] : places) {
+      if (region.failed === undefined) {waiting++;continue;}
+      const feeds = [...region.sources,...(region.airspace?.sources || [])];
+      if (!feeds.length && region.failed) entries.push(['Region','Failed','']);
+      for (const source of feeds) {
+        const age = now-source.success;
+        const valid = source.success > 0 && age >= 0;
+        const state = region.failed || source.error ? 'Failed' : !valid ? 'Unknown' :
+          active(source,now) ? 'Current' : 'Stale';
+        const elapsed = !valid ? '' : age < 60 ? '<1 min' : age < 3600 ? Math.floor(age/60)+' min' :
+          age < 86400 ? Math.floor(age/3600)+' h' : Math.floor(age/86400)+' d';
+        entries.push([source.name,state,elapsed]);
+      }
+    }
+    const current = entries.filter(([,state]) => state === 'Current').length;
+    const label = waiting ? 'Checking feeds...' : entries.length ? 'Feeds current '+current+'/'+entries.length :
+      'No feed times';
+    health.textContent = boardHealth.textContent = label;
+    const details = $('#source-times');
+    if (details) details.replaceChildren(heading('Last successful checks'),...entries.map(([name,state,age]) =>
+      h('div',{},h('span',{},name),h('span',{},state,age && ' / '+age+' ago'))));
+  }
+
   function card(place) {
     const back = button(null,() => {
       selected = null;
@@ -155,6 +184,7 @@ export function explorer(regions,preview,switchView,redraw) {
       '. Counts depend on receiver coverage.'));
     if (place.layers.length) list.append(heading('Available layers'),h('div',{class:'topics'},
       place.layers.map(([,title]) => h('span',{},icon(title),title))));
+    list.append(h('div',{id:'source-times'}));
   }
 
   let previous;
@@ -227,6 +257,7 @@ export function explorer(regions,preview,switchView,redraw) {
       const current = [...list.querySelectorAll('button,a')].find(el => el.textContent === focus.textContent);
       current?.focus({preventScroll:true});
     }
+    freshness();
     list.scrollTop = offset;
     redraw();
   }
@@ -265,7 +296,7 @@ export function explorer(regions,preview,switchView,redraw) {
     if (open()) {
       host.querySelectorAll('#points,.traffic,#world-limits,.track-overlay,.track-overview').forEach(el => el.replaceChildren());
       update();
-    }
+    } else freshness();
   }
 
   function draw(view) {
@@ -307,5 +338,7 @@ export function explorer(regions,preview,switchView,redraw) {
   expand(false);
   activate();
   window.addEventListener('hashchange',() => {activate();switchView();});
-  return {get open() {return open();},update,draw,forget};
+  setInterval(() => {if (!document.hidden) freshness();},15000);
+  document.addEventListener('visibilitychange',() => {if (!document.hidden) freshness();});
+  return {get open() {return open();},update,draw,forget,freshness};
 }

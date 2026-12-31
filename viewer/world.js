@@ -496,6 +496,7 @@ function refresh() {
     limited.size && 'Rate limit (HTTP 429) / ' + [...limited].join(', '),
     times.length && 'Updated ' + date(Math.min(...times)),
     failed.length && 'Cannot update ' + failed.join(', ')].filter(Boolean).join(' / ');
+  if (explore && !explore.open) explore.freshness();
   const attribution = $('#attribution');
   attribution.replaceChildren('Natural Earth');
   if (credits.has('Open Waters AIS') || credits.has('adsb.lol')) {
@@ -893,7 +894,7 @@ explore = explorer(regions,xy => {
   if (view?.camera) map.resize();
   view?.paint();
   refresh();
-},scheduleDraw);
+},scheduleDraw,active);
 tick();
 setInterval(tick,1000);
 reload();

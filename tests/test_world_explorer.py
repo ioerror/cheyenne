@@ -193,3 +193,17 @@ def test_changes_use_current_unique_reports(home, phone):
         document.dispatchEvent(new Event('visibilitychange'));
     }''')
     phone.locator('.delta').wait_for(state='detached')
+
+
+@pytest.mark.browser
+def test_feed_health_is_independent_of_clock(home, phone):
+    folder, url = home
+    update(folder / 'xx', ['aviation', 'power'], age=3600)
+    phone.goto(url + '?simple')
+    phone.locator('#feed-health').filter(has_text='Feeds current 2/4').wait_for()
+    phone.locator('#clock-time').wait_for()
+    phone.locator('.destination').filter(has_text='North').tap()
+    assert phone.locator('#feed-health').text_content() == 'Feeds current 0/2'
+    assert phone.locator('#source-times').get_by_text('Stale / 1 h ago').count() == 2
+    phone.locator('#switch-view').tap()
+    phone.locator('#board-health').filter(has_text='Feeds current 2/4').wait_for()
