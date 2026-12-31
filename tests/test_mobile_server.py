@@ -2,6 +2,7 @@ from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 import json
 import os
+from pathlib import Path
 import socket
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -59,6 +60,83 @@ def test_local_start_needs_no_name_lookup(root, monkeypatch):
         assert site.origin == f'http://127.0.0.1:{site.server_port}'
         assert request(site, '/api/status')[0] == 200
         assert request(site, '/', headers={'Cookie': ''})[:2] == (403, b'')
+
+
+@pytest.fixture(params=['file', 'pair'])
+def unix_site(root, tmp_path, monkeypatch, request):
+    pair = request.param == 'pair'
+    if pair:
+        folder = tmp_path / ('long' * 26)
+        folder.mkdir()
+        monkeypatch.setattr(phone.tempfile, 'tempdir', str(folder))
+    else:
+        monkeypatch.setattr(phone.tempfile, 'tempdir', '/tmp')
+
+    def reject(*args):
+        pytest.fail('A local request tried to use TCP.')
+
+    monkeypatch.setattr(socket, 'create_connection', reject)
+    monkeypatch.setattr(socket, 'getaddrinfo', reject)
+    site = phone.UnixPhoneServer(root).start()
+    folder = Path(site.directory.name)
+    try:
+        assert site.origin == 'cheyenne://localhost'
+        assert site.socket.family == socket.AF_UNIX
+        assert folder.stat().st_mode & 0o777 == 0o700
+        if pair:
+            assert site.server_address is None
+        else:
+            path = Path(site.server_address)
+            assert path.parent == folder and path.is_socket() and path.stat().st_mode & 0o777 == 0o600
+        yield site
+    finally:
+        site.stop()
+    assert not folder.exists()
+    assert site.request('GET', site.origin + '/', {}, None)[0] == 503
+
+
+def test_unix_board(unix_site, monkeypatch):
+    site = unix_site
+    for path in ('/', '/api/status', '/js/main.js', '/dynamic/world/', '/dynamic/flights/'):
+        status, headers, body = site.request('GET', site.origin + path, {}, None)
+        assert status == 200 and body
+        assert "default-src 'self'" in headers['Content-Security-Policy']
+        assert 'Set-Cookie' not in headers and site.secret.encode() not in body
+    assert site.request('HEAD', site.origin + '/', {}, None)[2] == b''
+    assert site.request('GET', site.origin + '/api/tle', {}, None)[0] == 503
+    with closing(HTTPConnection(site.host, timeout=5)) as client:
+        site.connect(client)
+        client.request('GET', '/')
+        assert client.getresponse().status == 403
+    monkeypatch.setattr(site, 'max_response', 8)
+    assert site.request('GET', site.origin + '/', {}, None) == (413, {}, b'')
+
+
+def test_unix_watch(unix_site):
+    site = unix_site
+    url = site.origin + '/dynamic/flights/change.json'
+    body = b'{"action":"add","kind":"flight","value":"ABC123"}'
+    headers = {'cOnTeNt-TyPe': 'application/json', 'ORIGIN': site.origin}
+    for extra in ({'ORIGIN': 'null'}, {'ORIGIN': 'https://localhost'}, {'Sec-Fetch-Site': 'cross-site'}):
+        assert site.request('POST', url, {**headers, **extra}, body)[0] == 403
+    assert site.request('POST', url, {'Content-Type': 'application/json'}, body)[0] == 403
+    assert site.request('POST', url, headers, body)[0] == 200
+    result = site.request('GET', site.origin + '/dynamic/flights/data.json?op=list', {}, None)
+    assert json.loads(result[2])['watches'][0]['value'] == 'ABC123'
+
+
+def test_unix_bridge_rejects_bad_requests(unix_site):
+    site = unix_site
+    for suffix in ('@evil/', '.bad/', ':80/', '//host/', '/a/../b', '/%2e/', '/a\\b', '/a\n', '/#x'):
+        assert site.request('GET', site.origin + suffix, {}, None)[0] >= 400
+    url = site.origin + '/'
+    for headers in ({'Host': 'bad'}, {'Content-Length': '1'}, {'X-Test': 'bad\r\nheader'},
+                    {'Origin': site.origin, 'origin': site.origin}, {'Cookie': 'bad'},
+                    {'Transfer-Encoding': 'chunked'}, {'Referer': 'https://localhost/'}):
+        assert site.request('GET', url, headers, None)[0] >= 400
+    assert site.request('DELETE', url, {}, None)[0] == 405
+    assert site.request('POST', url, {}, b'x' * 16384)[0] == 413
+    assert site.request('GET', url, {}, b'x')[0] == 400
 
 
 def test_private_origin_and_restart(root):

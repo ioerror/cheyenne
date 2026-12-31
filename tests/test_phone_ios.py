@@ -79,7 +79,7 @@ def test_macos_bundle(tmp_path, monkeypatch, update):
             assert list(info['NSAppTransportSecurity']['NSExceptionDomains']) == ['127.0.0.1']
 
     monkeypatch.setattr(build_phone, 'ROOT', tmp_path)
-    monkeypatch.setattr(build_phone.stage_mobile, 'stage', lambda: None)
+    monkeypatch.setattr(build_phone.stage_mobile, 'stage', lambda **kwargs: None)
     monkeypatch.setattr(build_phone.subprocess, 'run', run)
     monkeypatch.setattr(sys, 'argv', ['build_phone.py', 'macOS'])
     build_phone.main()

@@ -38,7 +38,7 @@ def destination(path):
     return None
 
 
-def stage(root=ROOT, *, build_root=None):
+def stage(root=ROOT, *, build_root=None, unix_socket=False):
     root = root.resolve()
     target = (build_root or root) / 'build/mobile/src/cheyenne_phone'
     if target.resolve() != target:
@@ -50,6 +50,8 @@ def stage(root=ROOT, *, build_root=None):
         package = Path(temp)
         for name in paths:
             relative = destination(Path(name))
+            if unix_socket and name == 'mobile/_apple_socket.py':
+                relative = Path('_apple_socket.py')
             if relative is None:
                 continue
             path = root / name
@@ -63,7 +65,9 @@ def stage(root=ROOT, *, build_root=None):
             output = package / relative
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_bytes(data)
-        for name in sorted(REQUIRED):
+        if unix_socket:
+            (package / 'unix-socket').touch()
+        for name in sorted(REQUIRED | ({'_apple_socket.py'} if unix_socket else set())):
             if not (package / name).is_file():
                 raise ValueError(f'Check the tracked mobile source for {name}.')
         (package / 'tools/__init__.py').touch()

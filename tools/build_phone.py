@@ -74,10 +74,13 @@ def main():
     parser.add_argument('platform', choices=PROJECTS)
     parser.add_argument('--land', type=Path)
     parser.add_argument('--simulator')
+    parser.add_argument('--unix-socket', action='store_true')
     args = parser.parse_args()
     if args.simulator and args.platform != 'iOS':
         parser.error('Use --simulator only for iOS.')
-    stage_mobile.stage()
+    if args.unix_socket and args.platform == 'android':
+        parser.error('Use --unix-socket only for macOS or iOS.')
+    stage_mobile.stage(unix_socket=args.unix_socket)
     if args.land:
         mobile_maps.build(args.land)
     android = args.platform == 'android'

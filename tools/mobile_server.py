@@ -1,10 +1,16 @@
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import os
 from pathlib import Path
+import re
 import secrets
+import socket
 from socketserver import TCPServer
+import tempfile
 import threading
 
 import common
@@ -197,6 +203,110 @@ class PhoneServer(world.Server):
         self.closed = True
         self.secret = secrets.token_urlsafe(32)
         self.set_online(False)
-        self.shutdown()
-        self.thread.join()
+        if hasattr(self, 'thread'):
+            self.shutdown()
+            self.thread.join()
         self.server_close()
+
+
+class UnixPhoneHandler(PhoneHandler):
+    scheme = 'cheyenne'
+
+    def cookie_name(self):
+        return 'cheyenne_0'
+
+
+class UnixPhoneServer(PhoneServer):
+    address_family = getattr(socket, 'AF_UNIX', None)
+    max_response = 64 * 1024 * 1024
+
+    def __init__(self, root):
+        self.directory = tempfile.TemporaryDirectory(prefix='cheyenne-')
+        try:
+            super().__init__(root)
+        except Exception:
+            self.directory.cleanup()
+            raise
+        self.RequestHandlerClass = UnixPhoneHandler
+        self.host = 'localhost'
+        self.origin = 'cheyenne://' + self.host
+
+    def server_bind(self):
+        path = os.path.join(self.directory.name, 'board.sock')
+        self.server_name, self.server_port = 'localhost', 0
+        self.server_address = path if len(os.fsencode(path)) < 104 else None
+        if self.server_address:
+            self.socket.bind(path)
+            os.chmod(path, 0o600)
+
+    def server_activate(self):
+        if self.server_address:
+            super().server_activate()
+
+    def start(self):
+        return super().start() if self.server_address else self
+
+    def server_close(self):
+        try:
+            super().server_close()
+        finally:
+            self.directory.cleanup()
+
+    def connect(self, client):
+        client.auto_open = False
+        if self.server_address:
+            client.sock = socket.socket(socket.AF_UNIX)
+            client.sock.settimeout(client.timeout)
+            client.sock.connect(self.server_address)
+        else:
+            client.sock, peer = socket.socketpair(socket.AF_UNIX)
+            client.sock.settimeout(client.timeout)
+            self.process_request(peer, self.server_name)
+
+    def request(self, method, url, headers, body):
+        if self.closed:
+            return 503, {}, b''
+        if method not in ('GET', 'HEAD', 'POST'):
+            return 405, {}, b''
+        if not url.startswith(self.origin + '/') or not re.fullmatch(r'[!-~]{1,16384}', url):
+            return 403, {}, b''
+        target = url[len(self.origin):]
+        path = target.partition('?')[0]
+        if ('\\' in target or '#' in target or '%' in path or '//' in path
+                or any(part in ('.', '..') for part in path.split('/'))):
+            return 400, {}, b''
+        if body is None:
+            body = b''
+        if not isinstance(body, bytes) or (method != 'POST' and body):
+            return 400, {}, b''
+        if len(body) >= 16384:
+            return 413, {}, b''
+        fields = {}
+        for key, value in headers.items():
+            if (not re.fullmatch('[a-zA-Z0-9-]+', key) or key.lower() in fields
+                    or not re.fullmatch('[ -~]*', value)):
+                return 400, {}, b''
+            fields[key.lower()] = value
+        if (fields.keys() & {'transfer-encoding', 'expect', 'cookie', 'authorization', 'proxy-authorization'}
+                or fields.get('content-length', str(len(body))) != str(len(body))):
+            return 400, {}, b''
+        if fields.get('host', self.host) != self.host:
+            return 421, {}, b''
+        if 'referer' in fields and not fields['referer'].startswith(self.origin + '/'):
+            return 403, {}, b''
+        allowed = {'origin', 'sec-fetch-site', 'content-type', 'x-cheyenne-watch'}
+        forwarded = {name: fields[name] for name in allowed if name in fields}
+        forwarded['Cookie'] = self.cookie.partition(';')[0]
+        try:
+            with closing(HTTPConnection(self.host, timeout=90)) as client:
+                self.connect(client)
+                client.request(method, target, body if method == 'POST' else None, forwarded)
+                with client.getresponse() as response:
+                    if response.length is not None and response.length > self.max_response:
+                        return 413, {}, b''
+                    data = response.read(self.max_response + 1)
+                    if len(data) > self.max_response:
+                        return 413, {}, b''
+                    return response.status, dict(response.getheaders()), data
+        except (HTTPException, OSError):
+            return 503, {}, b''

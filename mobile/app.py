@@ -8,6 +8,7 @@ from threading import Lock
 
 _lock = Lock()
 _site = None
+UNIX_SOCKET = Path(__file__).with_name('unix-socket').is_file()
 
 
 def start(data, cache, port=8642):
@@ -23,6 +24,8 @@ def start(data, cache, port=8642):
     if Path(common.STATE) != data or Path(common.CACHE) != cache:
         raise RuntimeError('Restart the app to change storage.')
     world = mobile_regions.prepare(data)
+    if UNIX_SOCKET:
+        return mobile_server.UnixPhoneServer(world).start()
     return mobile_server.PhoneServer(world, port).start()
 
 
@@ -81,6 +84,10 @@ def main():
                 platform = import_module('._' + adapter, __package__)
                 self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache)
                 if self is not toga.App.app:
+                    return
+                if UNIX_SOCKET:
+                    from ._apple_socket import BoardView
+                    self.main_window.content = BoardView(self.site, self.navigate)
                     return
                 view = toga.WebView(on_navigation_starting=self.navigate)
                 if hasattr(platform, 'watch'):
