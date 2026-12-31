@@ -23,12 +23,23 @@ const menu = $('#options-menu') || $('#world-options') || (region && $('#legend'
 export const online = menu ? request().then(data => data.online === true, () => false) : Promise.resolve(false);
 
 if ($('#boot')) {
+  $('#globe').addEventListener('webglcontextlost', () => {
+    if (!window.cheyenne) location.replace(world + '?simple&fallback');
+  }, {capture: true, once: true});
   $('.boot-box').append(link('Open the flat map', world + '?simple'));
   $('.brand h1').replaceChildren(link('REGIONS', world));
 } else if ($('#world-options')) {
   const board = link('Board', '/');
   board.className = 'tag';
   $('#topbar > .tag').replaceWith(board);
+  if (new URLSearchParams(location.search).has('fallback')) {
+    const status = document.createElement('p');
+    status.textContent = 'The globe could not start. The flat map is open.';
+    menu.prepend(status);
+    fetch('/api/ais/areas').then(reply => reply.json()).then(data => {
+      if (Number.isInteger(data.points)) status.textContent += ' Saved AIS positions: ' + data.points;
+    }).catch(() => { status.textContent += ' The AIS archive is unavailable.'; });
+  }
 }
 
 if (menu) {
