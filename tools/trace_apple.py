@@ -35,11 +35,6 @@ _lock = Lock()''')
     replace(path, 'import common', '''import common
 import os
 from cheyenne_phone.app import trace''')
-    replace(path, "protocol_version = 'HTTP/1.0'", """protocol_version = 'HTTP/1.1' if os.getenv('APPLE_TEST') == 'reuse' else 'HTTP/1.0'""")
-    replace(path, '        write = self.command', '''        trace(str(self.client_address[1]) + " " + self.path.split("?")[0])
-        if self.command != "GET" or self.path.startswith("/api/") or 'Content-Length' in self.headers or 'Transfer-Encoding' in self.headers:
-            self.close_connection = True
-        write = self.command''')
     replace(path, '        if path == \'/api/phone\':', '''        if self.path.startswith("/api/status?trace="):
             trace(self.path.split("=", 1)[1][:120])
         if path == '/api/phone':''')
@@ -47,14 +42,16 @@ from cheyenne_phone.app import trace''')
         super().__init__(('127.0.0.1', port)''')
     replace(path, '        self.thread.start()', '''        trace("listening-" + PhoneHandler.protocol_version)
         self.thread.start()''')
-    replace(path, '        self.send_response_only(status)', '''        trace("reply " + self.path.split("?")[0])
-        self.send_response_only(status)''')
-    replace(path, 'class PhoneServer(world.Server):', """class PhoneServer(world.Server):
-    def server_bind(self):
-        trace("bind")
-        super().server_bind()
-        trace("bound")
-""")
+    replace(path, '        TCPServer.server_bind(self)', """        trace('bind')
+        TCPServer.server_bind(self)
+        trace('bound')""")
+    line = '        self.server_name, self.server_port = self.server_address[:2]'
+    replace(path, line, line + """
+        if os.getenv('APPLE_TEST') == 'original':
+            import socket
+            trace('lookup')
+            self.server_name = socket.getfqdn(self.server_name)
+            trace('resolved')""")
     path = Path('web/js/main.js')
     replace(path, 'async function boot() {', '''async function boot() {
   const nav = performance.getEntriesByType('navigation')[0] || {};
@@ -76,7 +73,7 @@ def wait(root, start):
             path = next(root.glob('**/cheyenne-launch-test.txt'), None)
         if path and path.is_file():
             lines = path.read_text().splitlines()
-            if lines and lines[-1].endswith(' ready'):
+            if any(line.endswith(' ready') for line in lines):
                 break
         time.sleep(0.1)
     if not path or not path.is_file():
@@ -87,7 +84,8 @@ def wait(root, start):
         print(f'{float(stamp) - start:.3f}', action)
     if not any(line.endswith(' ready') for line in lines):
         raise RuntimeError('The board did not open.')
-    path.unlink()
+    ios.verify(root)
+    return path
 
 
 @contextmanager
@@ -121,11 +119,18 @@ def main(platform):
             root = Path.home() / 'Library/Application Support'
         if any(root.glob('**/cheyenne-launch-test.txt')):
             raise RuntimeError('Use a clean test Mac.')
-        for mode in ('original', 'reuse'):
+        for mode in ('original', 'fixed', 'fixed', 'fixed'):
             print('START', mode)
             start = time.monotonic()
             with phone(device, bundle, mode) if device else mac.launch(mac.APP, APPLE_TEST=mode):
-                wait(root, start)
+                marker = wait(root, start)
+            events = {line.split()[1]: float(line.split()[0]) for line in marker.read_text().splitlines()}
+            if ('lookup' in events) != (mode == 'original'):
+                raise RuntimeError('Check the launch mode.')
+            if mode == 'fixed' and events['listening-HTTP/1.0'] - events['bind'] >= 2:
+                raise RuntimeError('Check the loopback startup time.')
+            print('Seconds from bind to ready', round(events['ready'] - events['bind'], 3))
+            marker.unlink()
             print('END', mode)
             time.sleep(2)
     finally:
