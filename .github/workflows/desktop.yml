@@ -9,7 +9,7 @@ name: Desktop app
 
 on:
   push:
-    tags: ["desktop-v*"]
+    branches: ["verify/release-apps"]
   pull_request:
     paths:
       - "desktop/**"
@@ -189,14 +189,13 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Draft release
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    name: Verify the release files
     needs: [build, apps]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -211,9 +210,12 @@ jobs:
           rm artifacts/cheyenne-mac-arm64/latest-mac.yml artifacts/cheyenne-mac-x64/latest-mac.yml
           find artifacts -type f -exec cp {} release/ \;
           ls -la release
-      - name: Create the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check the release files
+        shell: bash
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* --draft --title "Cheyenne ${GITHUB_REF_NAME#desktop-v}" \
-            --notes "Includes desktop installers, native Mac apps, Python and Nix packages, and mobile builds. Sign the Android and iOS device files before installation. Use the iOS simulator archive only in Simulator."
+          cd release
+          for name in Cheyenne-mac-{arm64,x64}.{dmg,zip} Cheyenne-linux-x86_64.AppImage Cheyenne-linux-amd64.deb Cheyenne-windows-setup.exe Cheyenne-native-mac-{arm64,x64}.zip Cheyenne-ios-{simulator,unsigned}.zip Cheyenne-android-unsigned.{apk,aab} Cheyenne-nix-x86_64-linux.export.gz latest{,-mac,-linux}.yml cheyenne-*.whl cheyenne-*.tar.gz; do
+            test -s "$name" || { echo "Missing file $name"; exit 1; }
+          done
+          gzip -t Cheyenne-nix-x86_64-linux.export.gz
+          for name in *.zip *.whl *.apk *.aab; do unzip -tq "$name"; done
