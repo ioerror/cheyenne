@@ -35,4 +35,4 @@ if __name__ == '__main__':
         verify(data)
         if app.poll() is not None:
             raise RuntimeError('The Mac app closed during startup.')
-    print('The Mac board opened the archive and refused a request without a session.')
+    print('The Mac board opened the archive with the TCP port closed.')

@@ -1,8 +1,8 @@
-from contextlib import closing
-from http.client import HTTPConnection
+import errno
 import json
 from pathlib import Path
 import plistlib
+import socket
 import subprocess
 import sys
 import time
@@ -35,12 +35,11 @@ def select(devices):
 
 def verify(data):
     for _ in range(90):
-        if any(data.glob('**/data/ais-archive.db')):
-            with closing(HTTPConnection('127.0.0.1', 8642, timeout=5)) as client:
-                client.request('GET', '/')
-                response = client.getresponse()
-                if response.status != 403 or response.read(1):
-                    raise RuntimeError('The board must refuse requests without a session.')
+        if any((db.parent.parent / 'board-unix').is_file() for db in data.glob('**/data/ais-archive.db')):
+            with socket.socket() as client:
+                client.settimeout(5)
+                if client.connect_ex(('127.0.0.1', 8642)) != errno.ECONNREFUSED:
+                    raise RuntimeError('The local TCP port must stay closed.')
             return
         time.sleep(1)
     raise RuntimeError('The board did not open the local archive.')
@@ -60,7 +59,7 @@ def main():
             raise RuntimeError('Use a new simulator for this test.')
         simctl('launch', device, bundle)
         verify(data)
-        print('The board opened the archive and refused a request without a session.')
+        print('The board opened the archive with the TCP port closed.')
     finally:
         simctl('delete', device)
 

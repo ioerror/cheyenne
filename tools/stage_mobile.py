@@ -11,7 +11,7 @@ MODULES = set('access adsb ais aisarchive aislog cachekeeper common feeds gazett
               'h5lite intel meteo nisar opendata server telegram'.split())
 TOOLS = set('collect_regions mobile_regions mobile_server prepare_imagery prepare_map prepare_world '
             'run_world serve_world sync_world world_borders world_clouds world_imagery'.split())
-LAUNCHER = {'__init__.py', '__main__.py', 'app.py'}
+LAUNCHER = {'__init__.py', '__main__.py', 'app.py', '_apple_socket.py'}
 REQUIRED = LAUNCHER | {'server.py', 'tools/mobile_server.py', 'tools/mobile_regions.py', 'web/index.html', 'viewer/world.html'}
 ASSETS = {
     'web': {'.html'}, 'web/css': {'.css'}, 'web/js': {'.js'},
@@ -38,7 +38,7 @@ def destination(path):
     return None
 
 
-def stage(root=ROOT, *, build_root=None, unix_socket=False):
+def stage(root=ROOT, *, build_root=None):
     root = root.resolve()
     target = (build_root or root) / 'build/mobile/src/cheyenne_phone'
     if target.resolve() != target:
@@ -50,8 +50,6 @@ def stage(root=ROOT, *, build_root=None, unix_socket=False):
         package = Path(temp)
         for name in paths:
             relative = destination(Path(name))
-            if unix_socket and name == 'mobile/_apple_socket.py':
-                relative = Path('_apple_socket.py')
             if relative is None:
                 continue
             path = root / name
@@ -65,9 +63,7 @@ def stage(root=ROOT, *, build_root=None, unix_socket=False):
             output = package / relative
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_bytes(data)
-        if unix_socket:
-            (package / 'unix-socket').touch()
-        for name in sorted(REQUIRED | ({'_apple_socket.py'} if unix_socket else set())):
+        for name in sorted(REQUIRED):
             if not (package / name).is_file():
                 raise ValueError(f'Check the tracked mobile source for {name}.')
         (package / 'tools/__init__.py').touch()

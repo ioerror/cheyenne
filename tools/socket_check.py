@@ -40,8 +40,6 @@ import traceback
 from .app import trace''')
     replace(path, '        key = task.ptr.value', '''        trace("request")
         key = task.ptr.value''')
-    replace(path, "            origin = handler.site.origin", '''            trace(str((str(view.URL), str(request.mainDocumentURL), headers.get("Origin"), headers.get("Sec-Fetch-Site"), type(request.HTTPBody).__name__)))
-            origin = handler.site.origin''')
     replace(path, '        response = ObjCClass', '''        trace(str(status) + ' ' + str(request.URL.absoluteString)[:125])
         response = ObjCClass''')
     replace(path, '    except Exception:', '''    except Exception:
@@ -76,12 +74,13 @@ def verify(root):
     with socket.socket() as test:
         if test.connect_ex(('127.0.0.1', 8642)) == 0:
             raise RuntimeError('The loopback port must be closed.')
+    ios.verify(root)
     print('The board passed all checks with the loopback port closed.')
 
 
 def main(platform):
     prepare()
-    cmd = [sys.executable, 'tools/build_phone.py', platform, '--unix-socket']
+    cmd = [sys.executable, 'tools/build_phone.py', platform]
     if platform == 'macOS':
         subprocess.run(cmd, check=True)
         with mac.launch(mac.APP):

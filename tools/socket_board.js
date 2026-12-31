@@ -26,6 +26,12 @@ async function checkSocketBoard() {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{"online":false}',
     });
     check((await reply.json()).online === false);
+    step = 'watch';
+    const action = {action: 'add', kind: 'flight', value: 'ABC123'};
+    await read('/dynamic/flights/change.json', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(action),
+    });
+    check((await (await read('/dynamic/flights/data.json?op=list')).json()).watches[0].value === action.value);
     step = 'world';
     const root = '/dynamic/world/';
     check((await (await read(root + 'world-assets/land.geojson')).json()).type === 'MultiPolygon');

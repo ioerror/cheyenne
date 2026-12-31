@@ -241,6 +241,7 @@ def test_board_world_and_log_share_one_session(tmp_path, monkeypatch):
             page.wait_for_selector('#phone-network input:enabled', state='attached')
             assert page.evaluate('''async () => {
                 const r = await fetch('/api/phone', {method:'POST',
+                    mode:'same-origin',cache:'no-store',redirect:'error',
                     headers:{'Content-Type':'application/json'},body:'{"online":true}'});
                 return (await r.json()).online;
             }''')

@@ -32,8 +32,7 @@ async def reply(handler, view, task, key):
         method = str(request.HTTPMethod)
         if method == 'POST':
             origin = handler.site.origin
-            if not permitted(origin, str(view.URL)) or (
-                    request.mainDocumentURL and not permitted(origin, str(request.mainDocumentURL))):
+            if not permitted(origin, str(view.URL)) or not permitted(origin, str(request.mainDocumentURL)):
                 raise ValueError('Check the page address.')
             if not any(key.lower() == 'origin' for key in headers):
                 headers['Origin'] = origin

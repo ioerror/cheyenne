@@ -48,7 +48,7 @@ def protect_android(project):
     apk.unlink(missing_ok=True)
 
 
-def protect_ios(project, unix_socket=False):
+def protect_ios(project):
     import tomllib
 
     paths = tomllib.loads((project / 'briefcase.toml').read_text(encoding='utf-8'))['paths']
@@ -56,14 +56,14 @@ def protect_ios(project, unix_socket=False):
     if (path.parent.parent != project or path.resolve() != path
             or path.name not in ('Info.plist', f'{path.parent.name}-Info.plist')):
         raise ValueError('Check the iOS app settings.')
-    limit_http(path, unix_socket)
+    limit_http(path)
 
 
-def limit_http(path, unix_socket=False):
+def limit_http(path):
     if path.resolve() != path:
         raise ValueError('Keep the app settings in the build directory.')
     info = plistlib.loads(path.read_bytes())
-    info['NSAppTransportSecurity'] = {} if unix_socket else {
+    info['NSAppTransportSecurity'] = {
         'NSExceptionDomains': {'127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': True}}
     }
     path.write_bytes(plistlib.dumps(info))
@@ -74,13 +74,10 @@ def main():
     parser.add_argument('platform', choices=PROJECTS)
     parser.add_argument('--land', type=Path)
     parser.add_argument('--simulator')
-    parser.add_argument('--unix-socket', action='store_true')
     args = parser.parse_args()
     if args.simulator and args.platform != 'iOS':
         parser.error('Use --simulator only for iOS.')
-    if args.unix_socket and args.platform == 'android':
-        parser.error('Use --unix-socket only for macOS or iOS.')
-    stage_mobile.stage(unix_socket=args.unix_socket)
+    stage_mobile.stage()
     if args.land:
         mobile_maps.build(args.land)
     android = args.platform == 'android'
@@ -95,9 +92,9 @@ def main():
     if android:
         protect_android(project)
     elif args.platform == 'macOS':
-        limit_http(project / 'Cheyenne.app/Contents/Info.plist', args.unix_socket)
+        limit_http(project / 'Cheyenne.app/Contents/Info.plist')
     else:
-        protect_ios(project, args.unix_socket)
+        protect_ios(project)
     target = ['-d', args.simulator, '--no-input'] if args.simulator else []
     if args.platform == 'macOS':
         target.append('--no-input')
