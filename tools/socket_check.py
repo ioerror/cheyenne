@@ -40,6 +40,8 @@ import traceback
 from .app import trace''')
     replace(path, '        key = task.ptr.value', '''        trace("request")
         key = task.ptr.value''')
+    replace(path, "            origin = handler.site.origin", '''            trace(str((str(view.URL), str(request.mainDocumentURL), headers.get("Origin"), headers.get("Sec-Fetch-Site"), type(request.HTTPBody).__name__)))
+            origin = handler.site.origin''')
     replace(path, '        response = ObjCClass', '''        trace(str(status) + ' ' + str(request.URL.absoluteString)[:125])
         response = ObjCClass''')
     replace(path, '    except Exception:', '''    except Exception:

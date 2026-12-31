@@ -28,6 +28,8 @@ def test_ios_transport(tmp_path, name):
     assert settings['NSAppTransportSecurity'] == {
         'NSExceptionDomains': {'127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': True}}
     }
+    protect_ios(tmp_path, unix_socket=True)
+    assert plistlib.loads(manifest.read_bytes())['NSAppTransportSecurity'] == {}
 
 
 @pytest.mark.parametrize('private', [True, False])

@@ -48,7 +48,7 @@ def protect_android(project):
     apk.unlink(missing_ok=True)
 
 
-def protect_ios(project):
+def protect_ios(project, unix_socket=False):
     import tomllib
 
     paths = tomllib.loads((project / 'briefcase.toml').read_text(encoding='utf-8'))['paths']
@@ -56,14 +56,14 @@ def protect_ios(project):
     if (path.parent.parent != project or path.resolve() != path
             or path.name not in ('Info.plist', f'{path.parent.name}-Info.plist')):
         raise ValueError('Check the iOS app settings.')
-    limit_http(path)
+    limit_http(path, unix_socket)
 
 
-def limit_http(path):
+def limit_http(path, unix_socket=False):
     if path.resolve() != path:
         raise ValueError('Keep the app settings in the build directory.')
     info = plistlib.loads(path.read_bytes())
-    info['NSAppTransportSecurity'] = {
+    info['NSAppTransportSecurity'] = {} if unix_socket else {
         'NSExceptionDomains': {'127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': True}}
     }
     path.write_bytes(plistlib.dumps(info))
@@ -95,9 +95,9 @@ def main():
     if android:
         protect_android(project)
     elif args.platform == 'macOS':
-        limit_http(project / 'Cheyenne.app/Contents/Info.plist')
+        limit_http(project / 'Cheyenne.app/Contents/Info.plist', args.unix_socket)
     else:
-        protect_ios(project)
+        protect_ios(project, args.unix_socket)
     target = ['-d', args.simulator, '--no-input'] if args.simulator else []
     if args.platform == 'macOS':
         target.append('--no-input')

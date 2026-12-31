@@ -218,6 +218,7 @@ class UnixPhoneHandler(PhoneHandler):
 
 class UnixPhoneServer(PhoneServer):
     address_family = getattr(socket, 'AF_UNIX', None)
+    request_queue_size = 16
     max_response = 64 * 1024 * 1024
 
     def __init__(self, root):
