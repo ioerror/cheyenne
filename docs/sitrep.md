@@ -149,7 +149,8 @@ Select **Draw area** and tap two corners, or select **Use view**. The map filter
 
 **Source status**
 
-Open **Sources** to check the latest sample, coverage, and time of the next check.
+The clock shows UTC. Select a region to see the last successful check for each feed.
+Open **Sources** on the regional map to check coverage and the time of the next check.
 
 **Examples**
 
@@ -211,8 +212,11 @@ Check the FAA notice for the applicable flights and exceptions.
 
 **Globe controls**
 
-Select **Hide** to expand the map.
-If the globe does not start, select **Use flat map**.
+Select **Surprise me** to open a preview from the current results. Select **World** to return from a region.
+The browser saves the last four regions and their counts on this device. Select **Clear** to remove them.
+The map marks changes of at least five aircraft or ships and at least 25 percent since the last visit.
+Select a marker to see what its symbols mean. Select **Hide** on the full map to expand it.
+If the globe does not start, use the flat map.
 Move two fingers apart to enlarge the flat map.
 
 **HTTPS server**
