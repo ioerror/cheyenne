@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: ["verify/ios-simulator"]
   pull_request:
 
 permissions:
