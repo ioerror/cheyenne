@@ -16,7 +16,7 @@ def _map(slug):
     if path.is_symlink() or path.parent.resolve() != Path(common.CACHE).resolve() / 'sitrep/maps':
         raise ValueError('Remove links from the map cache.')
     bundled = run_world.ROOT / 'maps' / path.name
-    if not path.exists() and bundled.is_file():
+    if bundled.is_file() and (not path.exists() or not path.stat().st_size):
         write_file(path, _read(bundled, 16 * 1024 * 1024))
     return path if path.is_file() else None
 
@@ -34,7 +34,7 @@ def _world(folder):
 def prepare(folder):
     with _lock:
         world = _world(folder)
-        for _, region in run_world.profiles(world.parent / 'profiles'):
+        for _, region in run_world.profiles(world.parent / 'profiles', recover_empty=True):
             _map(region['id'])
             run_world.export(region, world)
         prepare_world.build(world, _map('world'))

@@ -48,6 +48,29 @@ def test_offline_start(phone):
             mobile_regions.refresh(phone, slug)
 
 
+def test_recover_empty_files_after_interrupt(phone):
+    maps = run_world.ROOT / 'maps'
+    maps.mkdir()
+    land = b'{"type":"FeatureCollection","features":[]}'
+    (maps / 'sample.geojson').write_bytes(land)
+    world = mobile_regions.prepare(phone)
+    profile = phone / 'profiles/sample.json'
+    settings = profile.read_bytes()
+    latest = world / 'sample/data/latest.json'
+    for path in (profile, latest, map_path('sample')):
+        path.write_bytes(b'')
+    with pytest.raises(ValueError):
+        list(run_world.profiles(profile.parent))
+    mobile_regions.prepare(phone)
+    assert profile.read_bytes() == settings
+    assert map_path('sample').read_bytes() == land
+    assert snapshot(world)['events'] == []
+    profile.write_bytes(b'{')
+    with pytest.raises(ValueError):
+        mobile_regions.prepare(phone)
+    assert profile.read_bytes() == b'{'
+
+
 def test_refresh_and_reopen(phone, monkeypatch):
     now = 1700000000
     monkeypatch.setattr(time, 'time', lambda: now)

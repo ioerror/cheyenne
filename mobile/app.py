@@ -76,7 +76,7 @@ def main():
             except Exception as error:
                 await self.close_site()
                 if self is toga.App.app:
-                    message = f'Cannot open the local maps ({type(error).__name__}). Restart the app.'
+                    message = f'Cannot open local maps.\n{type(error).__name__}\nRestart the app.'
                     self.main_window.content = toga.Label(message)
 
         def navigate(self, widget, url, **kwargs):

@@ -198,7 +198,7 @@ def export(db, region, sources, output, now=None, *, world=False, land=None, pro
     install(output / 'index.html', page.encode())
     if latest.is_symlink():
         raise ValueError('Remove the link from the output directory.')
-    previous = json.loads(latest.read_bytes()) if latest.exists() else {}
+    previous = json.loads(latest.read_bytes() or b'{}') if latest.exists() else {}
     if previous.get('snapshot') != name or previous.get('assets') != base:
         install(latest, encode(dict(version=1, snapshot=name, generated=now, assets=base)).encode())
     for path in (output / 'data/snapshots').glob('????????????????.json'):

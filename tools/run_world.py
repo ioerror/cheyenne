@@ -50,7 +50,7 @@ def prepare_files(folder, offline):
         write_file(path, data)
 
 
-def profiles(folder):
+def profiles(folder, *, recover_empty=False):
     from sitrep.collector import write_file
     from sitrep.regions import load_region
     for source in sorted((ROOT / 'regions').glob('*.json')):
@@ -59,7 +59,9 @@ def profiles(folder):
             continue
         slug = SLUGS.get(name, name)
         path = folder / (slug + '.json')
-        if not path.exists():
+        if path.is_symlink():
+            raise ValueError('Use a regular file for each region.')
+        if not path.exists() or (recover_empty and path.is_file() and not path.stat().st_size):
             region = json.loads(source.read_bytes())
             region.update(id=slug, aircraft_source='adsbfi', compare_aircraft=True, rotate_comparisons=True,
                           include_ground=True, publish_tracks=True, publish_last_seen=True, show_saved_traffic=True,
@@ -75,8 +77,6 @@ def profiles(folder):
             if name == 'area51':
                 region['airspace'] = dict(states=['NV'], centers=['ZLA'])
             write_file(path, json.dumps(region, indent=2).encode('ascii'))
-        if path.is_symlink():
-            raise ValueError('Use a regular file for each region.')
         region = load_region(path)
         if region['id'] != slug:
             raise ValueError(f'Keep the region ID {slug} in {path}.')
