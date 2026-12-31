@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: ["verify/macos-desktop"]
   pull_request:
 
 permissions:

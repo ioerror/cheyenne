@@ -1,7 +1,8 @@
 name: Mac desktop
 
 on:
-  workflow_dispatch:
+  push:
+    branches: ["verify/macos-desktop"]
 
 permissions:
   contents: read
