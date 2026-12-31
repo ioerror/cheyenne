@@ -60,7 +60,10 @@ def main():
     parser = argparse.ArgumentParser(description='Build the Cheyenne phone app.')
     parser.add_argument('platform', choices=['android', 'iOS'])
     parser.add_argument('--land', type=Path)
+    parser.add_argument('--simulator')
     args = parser.parse_args()
+    if args.simulator and args.platform != 'iOS':
+        parser.error('Use --simulator only for iOS.')
     stage_mobile.stage()
     if args.land:
         mobile_maps.build(args.land)
@@ -75,7 +78,8 @@ def main():
         protect_android(project)
     else:
         protect_ios(project)
-    subprocess.run([sys.executable, '-m', 'briefcase', 'build', args.platform], cwd=ROOT, check=True)
+    target = ['-d', args.simulator, '--no-input'] if args.simulator else []
+    subprocess.run([sys.executable, '-m', 'briefcase', 'build', args.platform, *target], cwd=ROOT, check=True)
 
 
 if __name__ == '__main__':

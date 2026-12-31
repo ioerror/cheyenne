@@ -1299,6 +1299,10 @@ uv run --python 3.12 --group dev --group maps --with briefcase==0.4.8 poe phone 
 The app starts offline. Select **Live data** to allow provider requests.
 Open a region and select **Update region** to collect its reports.
 
+On a Mac with Xcode and an iOS 17 or later simulator, run
+`uv run --python 3.12 --with briefcase==0.4.8 python tools/check_ios.py`.
+The **iPhone simulator** workflow runs this test on request.
+
 ### Tests
 
 The tests use pytest. The unit and server tests need nothing beyond the tools; the browser tests

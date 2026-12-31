@@ -1,0 +1,23 @@
+name: iPhone simulator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Briefcase
+        run: python -m pip install briefcase==0.4.8
+      - name: Build and start Cheyenne on an iPhone simulator
+        run: python tools/check_ios.py
