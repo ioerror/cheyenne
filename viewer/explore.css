@@ -93,3 +93,6 @@
   #explore h2{font-size:20px;margin-block:0}
   #explore p{margin:4px 0 8px;font-size:13px}
 }
+#explore .recent{display:flex;align-items:center;justify-content:space-between}
+#explore .recent h3{margin:0}
+#explore .recent button{font-size:13px;color:var(--sea);padding-left:12px}

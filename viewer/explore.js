@@ -44,8 +44,34 @@ const heading = text => h('h3',null,text);
 export function explorer(regions,preview,switchView,redraw) {
   const host = $('#map'), pins = $('#pins');
   const places = regions.map(region => ({
-    region, name:region.link.lastChild.textContent.trim(), layers:[]
+    region, id:region.link.getAttribute('href').split('/')[1], name:region.link.lastChild.textContent.trim(), layers:[]
   }));
+  const historyKey = 'cheyenne:visits:' + location.pathname;
+  function visits() {
+    try {
+      const data = JSON.parse(localStorage.getItem(historyKey));
+      if (Array.isArray(data)) return data.slice(0,4).filter(item => places.some(p => p.id === item?.id && !p.region.denied));
+    } catch {}
+    return [];
+  }
+  function forget() {
+    const recent = visits();
+    try {
+      if (recent.length) localStorage.setItem(historyKey,JSON.stringify(recent));
+      else localStorage.removeItem(historyKey);
+    } catch {}
+  }
+  function remember(event) {
+    const link = event.target.closest('a');
+    if (!link || event.defaultPrevented) return;
+    const target = new URL(link.href);
+    const place = places.find(p => p.region.url === target.origin + target.pathname);
+    if (!place || place.region.denied) return;
+    const recent = visits().filter(item => item.id !== place.id);
+    try {localStorage.setItem(historyKey,JSON.stringify([{id:place.id},...recent].slice(0,4)));} catch {}
+  }
+  document.addEventListener('click',remember);
+  window.addEventListener('pageshow',event => {if (event.persisted && open()) tab(false);});
   let selected, layer, matches = places, showingLayers = false, expanded = false;
   const panel = h('aside',{id:'explore','aria-label':'Explore the world'});
   const list = h('div',{id:'destinations'});
@@ -143,17 +169,26 @@ export function explorer(regions,preview,switchView,redraw) {
         'Loading layers...' : 'No layers available. Select Regions to explore the map.'));
     } else {
       if (layer) list.append(button(null,() => tab(true),icon('back'),'All layers'));
+      const recent = layer || query ? [] : visits().map(item => places.find(p => p.id === item.id)).filter(p => p.region.snapshot);
+      if (recent.length) {
+        const clear = button('Clear recent regions',() => {
+          try {localStorage.removeItem(historyKey);} catch {}
+          render();
+        },'Clear');
+        list.append(h('div',{class:'recent'},heading('Recently opened'),clear));
+        for (const place of recent) list.append(entry(place));
+      }
       const suggestions = new Map();
       if (!layer && !query) {
         for (const category of ['power','maritime','aviation']) {
           const topic = layers.find(t => t[0] === category);
-          const place = topic && matches.find(p => p.layers.includes(topic) && !suggestions.has(p));
+          const place = topic && matches.find(p => p.layers.includes(topic) && !recent.includes(p) && !suggestions.has(p));
           if (place) suggestions.set(place,topic);
         }
       }
       if (suggestions.size) list.append(heading('Places to explore'));
       for (const place of suggestions.keys()) list.append(entry(place,suggestions.get(place)));
-      const others = matches.filter(p => !suggestions.has(p));
+      const others = matches.filter(p => !recent.includes(p) && !suggestions.has(p));
       if (others.length) list.append(heading(layer ? layer[1]+' / '+others.length+' regions' : query ? 'Search results' : 'Regions'));
       for (const place of others) list.append(entry(place,layer));
       if (!matches.length) list.append(h('p',{},query ? 'No matching regions. Try a different name or code.' : 'No regions available.'));
@@ -239,5 +274,5 @@ export function explorer(regions,preview,switchView,redraw) {
   expand(false);
   activate();
   window.addEventListener('hashchange',() => {activate();switchView();});
-  return {get open() {return open();},update,draw};
+  return {get open() {return open();},update,draw,forget};
 }

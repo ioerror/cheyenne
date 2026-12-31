@@ -530,12 +530,15 @@ async function load(region) {
     const update = changed || region.failed || latest.generated !== region.generated;
     region.generated = latest.generated;
     region.failed = false;
+    region.denied = false;
     region.limited = false;
     return update;
   } catch (error) {
     region.failed = true;
     region.limited = error.status === 429;
-    if (region.snapshot && (error.status === 401 || error.status === 403)) {
+    if (error.status === 401 || error.status === 403) {
+      region.denied = true;
+      explore.forget();
       Object.assign(region,{reports:[],sources:[],locations:[],lastSeen:[],orbits:null,
         flightLayers:null,snapshot:null,generated:null,comparedAt:null,showSavedTraffic:false,airspace:null});
       if (detailRegions.has(region)) {
