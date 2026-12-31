@@ -324,7 +324,6 @@ function reportKey(row) {
 }
 
 function refresh() {
-  if (explore?.open) explore.update();
   const now = Math.floor(Date.now()/1000);
   expiresAt = Infinity;
   const expire = time => { if (time > now && time < expiresAt) expiresAt = time; };
@@ -334,6 +333,7 @@ function refresh() {
   const limited = new Set();
   for (const region of regions) {
     const byId = new Map(region.sources.map(s => [s.id,s]));
+    const counts = {aviation:new Set(),maritime:new Set()};
     for (const row of region.locations || []) {
       layers.set(row.category,tr(row.category,'en'));
       items.set(reportKey(row),{...row,region});
@@ -366,12 +366,25 @@ function refresh() {
       }
       if (!layers.has(row.category)) layers.set(row.category,tr(row.category,'en'));
       const key = reportKey(row);
+      if (key && row.metric === 'transport' && !row.stale && !row.ground && !row.last_seen &&
+          row.category === provider.category) counts[row.category]?.add(key);
       const old = items.get(key);
       if (!old || (old.stale && !row.stale) || (!!old.stale === !!row.stale && old.time < row.time)) {
         items.set(key,{...row,region,provider});
       }
     }
+    region.counts = {};
+    if (region.failed) continue;
+    for (const [category,ids] of Object.entries(counts)) {
+      const feeds = region.sources.filter(s => s.category === category);
+      const complete = feeds.every(s => {
+        const check = region.coverage?.find(row => row.source === s.id);
+        return active(s,now) && s.success <= now && (!check || ['ok','empty'].includes(check.status));
+      });
+      if (feeds.length && complete) region.counts[layers.get(category)] = ids.size;
+    }
   }
+  if (explore?.open) explore.update();
   const live = new Set([...items.values()].filter(r => r.category === 'aviation' || r.ground).map(r => r.identity));
   for (const region of regions) {
     for (const row of region.lastSeen || []) {
@@ -523,6 +536,7 @@ async function load(region) {
       region.locations = data.locations;
       region.orbits = Array.isArray(data.orbits) ? data.orbits : null;
       region.airspace = data.airspace;
+      region.coverage = Array.isArray(data.coverage) ? data.coverage : [];
       region.lastSeen = data.last_seen;
       region.sources = data.sources;
       region.snapshot = latest.snapshot;
@@ -540,7 +554,7 @@ async function load(region) {
       region.denied = true;
       explore.forget();
       Object.assign(region,{reports:[],sources:[],locations:[],lastSeen:[],orbits:null,
-        flightLayers:null,snapshot:null,generated:null,comparedAt:null,showSavedTraffic:false,airspace:null});
+        flightLayers:null,coverage:[],snapshot:null,generated:null,comparedAt:null,showSavedTraffic:false,airspace:null});
       if (detailRegions.has(region)) {
         $('#detail').close();
         $('#rows').replaceChildren();

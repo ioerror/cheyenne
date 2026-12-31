@@ -158,3 +158,38 @@ def test_surprise_respects_filter(home, phone):
     phone.locator('#explore button[aria-label="Regions"]').tap()
     phone.locator('#explore input').fill('absent')
     assert not random.count()
+
+
+@pytest.mark.browser
+def test_changes_use_current_unique_reports(home, phone):
+    folder, url = home
+    now = int(time.time())
+
+    def reports(count):
+        return [dict(id=str(n), identity='ICAO %06X' % n, category='aviation', metric='transport',
+                     time=now, precision='point', source='aviation', geometry=dict(type='Point', coordinates=[0, 20]))
+                for n in range(count)]
+
+    update(folder / 'xx', ['aviation'], reports(24))
+    phone.goto(url + '?simple')
+    phone.locator('#explore .destination').filter(has_text='Follow flights').tap()
+    phone.locator('#open-region').tap()
+    phone.wait_for_url(url + 'xx/?simple')
+    assert 'ICAO' not in phone.evaluate('JSON.stringify(localStorage)')
+    extra = dict(reports(1)[0], id='extra', identity='ICAO FFFFFF', precision='area')
+    for n, age, status, changed in [(29, 0, 'ok', False), (30, 0, 'partial', False),
+                                    (18, 0, 'ok', True), (33, 3600, 'ok', False), (30, 0, 'ok', True)]:
+        update(folder / 'xx', ['aviation'], reports(n) + reports(5) + [extra], age,
+               coverage=[dict(source='aviation', status=status)])
+        phone.goto(url + '?simple')
+        phone.locator('#explore .choices button:nth-child(2) span').filter(has_text='2').wait_for()
+        if changed:
+            phone.locator('.destination .delta').filter(has_text='Aircraft %+d' % (n - 24)).wait_for()
+        else:
+            assert not phone.locator('.delta').count()
+    phone.evaluate('''() => {
+        const later = Date.now() + 300000;
+        Date.now = () => later;
+        document.dispatchEvent(new Event('visibilitychange'));
+    }''')
+    phone.locator('.delta').wait_for(state='detached')
