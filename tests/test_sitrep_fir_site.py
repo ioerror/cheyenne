@@ -44,5 +44,9 @@ def test_region_notice_layer(site):
         api.expect(label).to_have_attribute('data-state', 'unknownTime')
         api.expect(label).to_contain_text('Check notice')
         api.expect(page.locator('.airspace-shape[data-notice=first] g').last).to_have_attribute('fill', 'none')
+        label.tap()
+        key = page.locator('#detail .symbol-key')
+        api.expect(key).to_contain_text('Flight information region boundary')
+        api.expect(key.locator('.notice-line')).to_have_css('border-top-style', 'dashed')
         assert not errors
         browser.close()

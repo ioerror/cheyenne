@@ -1,4 +1,13 @@
 const terms = {
+  mapSymbols: ['Map symbols','S\u00edmbolos del mapa'],
+  groupSymbol: ['Grouped at this zoom','Agrupados a esta escala'],
+  missingReport: ['Missing from one feed','Falta en una fuente'],
+  useUnknown: ['Civilian or military use unknown','Uso civil o militar desconocido'],
+  loopSymbol: ['Possible loitering','Posible vuelo o navegaci\u00f3n en espera'],
+  noticePoint: ['Location in the notice','Lugar del aviso'],
+  noticeLine: ['Line in the notice','L\u00ednea del aviso'],
+  noticeArea: ['Area in the notice','Zona del aviso'],
+  firBoundary: ['Flight information region boundary','L\u00edmite de la regi\u00f3n de informaci\u00f3n de vuelo'],
   detections: ['Radar detections','Detecciones por radar'],
   detectionNote: ['This is a past observation. Waves, fixed objects and gaps in AIS coverage can affect the result.',
     'Es una observaci\u00f3n anterior. Las olas, los objetos fijos y las lagunas en la cobertura AIS pueden afectar al resultado.'],

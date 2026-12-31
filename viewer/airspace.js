@@ -1,4 +1,4 @@
-import {noticeBounds} from './airspace-map.js';
+import {noticeBounds,noticeFeatures} from './airspace-map.js';
 
 const $ = id => document.getElementById(id);
 const periods = row => row.windows?.length ? row.windows : [row];
@@ -166,6 +166,21 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     box.dataset.notice = row.id;
     box.append(button(t('allNotices'),list),node('h2',row.title),
       node('p',[row.kind && t(type(row)),row.number,t(row.status),row.routine && t('routine')].filter(Boolean).join(' / '),'notice-state'));
+    const feature = getMap() && noticeFeatures([row],row.id).features[0];
+    if (feature) {
+      const {reference,sector,scheduled,color} = feature.properties;
+      const point = feature.geometry.type === 'Point';
+      const label = reference ? 'firBoundary' : point ? 'noticePoint' :
+        feature.geometry.type.includes('Line') ? 'noticeLine' : 'noticeArea';
+      const key = node('div',undefined,'symbol-key');
+      const line = node('span');
+      const mark = node('b',undefined,point ? 'notice-dot' : 'notice-line');
+      mark.style.color = color;
+      if (!point && (sector || scheduled)) mark.style.borderTopStyle = 'dashed';
+      line.append(mark,t(label));
+      key.append(line);
+      box.append(key);
+    }
     if (row.summary) box.append(node('p',row.summary));
     if (row.altitude) box.append(node('p',t('altitude') + ' / ' + row.altitude));
     if (periods(row).some(w => w.starts || w.ends)) {
@@ -184,7 +199,7 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
       box.append(sourceLink(attribution,url));
       if (source?.success) box.append(node('p',t('checked') + ' / ' + utc(source.success),'notice-time'));
     }
-    if (drawable(row) && getMap()) {
+    if (feature) {
       const control = button(t('show'),() => {
         $('panel').close();
         showMap();

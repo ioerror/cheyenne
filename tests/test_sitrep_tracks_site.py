@@ -79,6 +79,8 @@ def test_selected_track(site, monkeypatch, suffix):
         for category, title in [('aviation', 'Loop flight'), ('maritime', 'Cargo vessel')]:
             page.locator('.vehicle.circling' if category == 'aviation' else '.vehicle[data-category=maritime]').tap()
             api.expect(card).to_be_visible()
+            api.expect(card.locator('.symbol-key')).to_contain_text('Recent track')
+            api.expect(card.locator('.symbol-key .turn-tag')).to_have_count(int(category == 'aviation'))
             api.expect(card.locator('.track-history')).to_contain_text('9 positions')
             api.expect(card.locator('.track-nearby')).to_have_text('Nearby')
             api.expect(card.locator('.track-position')).to_contain_text(' N / ')
@@ -121,6 +123,7 @@ def test_selected_track(site, monkeypatch, suffix):
         article = page.locator('#rows article').filter(has_text='Loop flight')
         article.get_by_role('button', name='View track').tap()
         api.expect(card).to_be_visible()
+        api.expect(card.locator('.symbol-key')).to_contain_text('Recent track')
         api.expect(line).to_be_visible()
         api.expect(turn).to_be_visible()
         card.locator('.track-details').tap()

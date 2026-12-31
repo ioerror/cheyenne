@@ -9,7 +9,7 @@ import {openBoard,openContents,readView,viewLink} from './board.js';
 import {tr} from './i18n.js';
 import {replayControls,searchCoverage} from './replay.js';
 import {airspace} from './airspace.js';
-import {inspector} from './inspect.js';
+import {inspector,symbolKey,turnSymbol} from './inspect.js';
 import {nearbyPanel} from './nearby.js';
 import {retireUnusedWorker, saveBriefing, clearBriefing, hasBriefing, readBriefing} from './offline.js';
 
@@ -131,15 +131,17 @@ function selectReport(id) {
     inspection.start(row);
   } else showEvent(id);
 }
-function tag(row) {
+function tag(row,mode = 'list') {
   const el = node('div', undefined,'tag');
   el.style.setProperty('--color',colors[row.category]);
-  el.append(node('i'), t(row.category), node('span', row.metric === 'location' ? t('reference') :
+  const mark = row.metric === 'location' ? mode !== 'list' : mode === 'group' && row.metric === 'transport';
+  el.append(mark ? icon(row) : node('i'), t(row.category), node('span', row.metric === 'location' ? t('reference') :
     stamp(row.time,row.time_precision === 'day'),'time'));
+  if (mode === 'detail') return el;
   if (row.stale) el.insertBefore(node('b',t('staleTraffic'),'stale-tag'),el.lastChild);
   if (row.missing_feed) el.insertBefore(node('b','! ' + t('difference'),'anomaly-tag'),el.lastChild);
   if (unclassified(row)) el.insertBefore(node('b','? ' + t('unknown'),'unknown-tag'),el.lastChild);
-  if (circling(row)) el.insertBefore(node('b','\u21bb ' + t('circling'),'turn-tag'),el.lastChild);
+  if (circling(row)) el.insertBefore(node('b',turnSymbol(row) + ' ' + t('circling'),'turn-tag'),el.lastChild);
   return el;
 }
 function showMark(id,group) {
@@ -152,7 +154,7 @@ function showMark(id,group) {
     const ship = row.category === 'maritime';
     const info = [ship ? row.role : row.description || row.model,ship && registration(row),flightData(row),
       row.classification && t(row.classification),currentFeeds(row) || sources.get(row.source)?.name || row.source].filter(Boolean);
-    item.append(tag(row),node('strong',row.title),node('small',info.join(' / ')));
+    item.append(tag(row,'group'),node('strong',row.title),node('small',info.join(' / ')));
     if (row.missing_feed) item.append(node('p',anomalyText(row),'anomaly-note'));
     if (row.last_seen) item.append(node('p',lastText(row),'track-last'));
     if (circling(row)) item.append(node('p',turnText(row),'circling-note'));
@@ -164,13 +166,13 @@ function showMark(id,group) {
     $('panel').close();
     map.focus(first.geometry.coordinates);
   }));
-  popup(title,...items);
+  popup(title,symbolKey(rows),...items);
 }
 function showEvent(id) {
   const row = currentEvents.find(r => r.id === id);
   if (!row) return;
   if (row.metric === 'location') {
-    const items = [tag(row),node('h2',row.title),node('p',row.source),
+    const items = [tag(row,'detail'),node('h2',row.title),node('p',row.source),
       node('p',row.geometry.coordinates.slice().reverse().join(', '))];
     if (row.category === 'detections') {
       items.push(node('p',new Date(row.time*1000).toISOString().slice(0,19).replace('T',' ') + ' UTC'),
@@ -191,7 +193,8 @@ function showEvent(id) {
     return popup(...items);
   }
   const source = sources.get(row.source);
-  const items = [tag(row),node('h2',row.title),node('p',t(row.status) + ' / ' + source.name)];
+  const items = [tag(row,'detail'),node('h2',row.title),node('p',t(row.status) + ' / ' + source.name)];
+  if (row.metric === 'transport') items.push(symbolKey([row]));
   const detail = node('section');
   if (row.category === 'news') {
     detail.append(node('p',t('publisher') + ' / ' + new URL(row.url).hostname),
