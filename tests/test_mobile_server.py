@@ -2,6 +2,7 @@ from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 import json
 import os
+import socket
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -44,6 +45,20 @@ def request(site, path, body=None, headers=None, method=None):
                        body=json.dumps(body) if body is not None else None, headers=fields)
         response = client.getresponse()
         return response.status, response.read(), response.headers
+
+
+def test_local_start_needs_no_name_lookup(root, monkeypatch):
+    def reject(*args):
+        pytest.fail('The local server tried to look up a host name.')
+
+    monkeypatch.setattr(socket, 'getfqdn', reject)
+    monkeypatch.setattr(socket, 'gethostbyaddr', reject)
+    with serve(root) as site:
+        assert site.server_name == '127.0.0.1'
+        assert site.server_port == site.socket.getsockname()[1] != 0
+        assert site.origin == f'http://127.0.0.1:{site.server_port}'
+        assert request(site, '/api/status')[0] == 200
+        assert request(site, '/', headers={'Cookie': ''})[:2] == (403, b'')
 
 
 def test_private_origin_and_restart(root):
