@@ -34,7 +34,14 @@ jobs:
       - name: Start the emulator and test the board
         run: |
           emulator -accel-check
-          echo no | avdmanager create avd -n Cheyenne -k "$IMAGE" -d pixel_5
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n Cheyenne -k "$IMAGE" -d pixel_5 -p "$ANDROID_AVD_HOME/Cheyenne.avd"
+          test -s "$ANDROID_AVD_HOME/Cheyenne.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/Cheyenne.avd" > "$ANDROID_AVD_HOME/Cheyenne.ini"
+          emulator -list-avds | grep -Fx Cheyenne
+          adb start-server
           emulator -avd Cheyenne -accel on -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader -cores 2 -memory 3072 > emulator.log 2>&1 &
           trap 'tail -40 emulator.log; adb emu kill || true' EXIT
           timeout 150 adb wait-for-device
