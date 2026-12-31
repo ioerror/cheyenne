@@ -9,16 +9,18 @@ from mobile import _ios, app
 from tools.build_phone import protect_ios
 
 
-def test_ios_transport(tmp_path):
+@pytest.mark.parametrize('name', ['Info.plist', 'Cheyenne-Info.plist'])
+def test_ios_transport(tmp_path, name):
     pytest.importorskip('tomllib')
     paths = tmp_path / 'briefcase.toml'
-    paths.write_text('[paths]\ninfo_plist_path = "../Info.plist"')
-    with pytest.raises(ValueError):
-        protect_ios(tmp_path)
-    paths.write_text('[paths]\ninfo_plist_path = "Cheyenne/Info.plist"')
+    for bad in ('../Info.plist', 'Cheyenne/Other-Info.plist', 'Cheyenne/extra/Info.plist'):
+        paths.write_text(f'[paths]\ninfo_plist_path = "{bad}"')
+        with pytest.raises(ValueError):
+            protect_ios(tmp_path)
+    paths.write_text(f'[paths]\ninfo_plist_path = "Cheyenne/{name}"')
     folder = tmp_path / 'Cheyenne'
     folder.mkdir()
-    manifest = folder / 'Info.plist'
+    manifest = folder / name
     manifest.write_bytes(plistlib.dumps({'CFBundlePackageType': 'APPL', 'CFBundleName': 'Sample'}))
     protect_ios(tmp_path)
     settings = plistlib.loads(manifest.read_bytes())

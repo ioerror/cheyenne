@@ -52,7 +52,8 @@ def protect_ios(project):
 
     paths = tomllib.loads((project / 'briefcase.toml').read_text(encoding='utf-8'))['paths']
     path = project / paths['info_plist_path']
-    if path.name != 'Info.plist' or path.resolve() != path or project not in path.parents:
+    if (path.parent.parent != project or path.resolve() != path
+            or path.name not in ('Info.plist', f'{path.parent.name}-Info.plist')):
         raise ValueError('Check the iOS app settings.')
     info = plistlib.loads(path.read_bytes())
     info['NSAppTransportSecurity'] = {
