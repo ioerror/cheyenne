@@ -29,11 +29,12 @@ def test_phone_perspective(site, monkeypatch):
         north = page.locator('#view-north')
         drop = page.locator('.altitude-drop')
         for path, reset, flat in [('xx/', '#fit', '.simple-map'), ('', '#reset', '#flat')]:
-            page.goto(url + path + '?simple')
+            board = '' if path else '#full'
+            page.goto(url + path + '?simple' + board)
             page.wait_for_selector(flat)
             api.expect(toggle).to_be_hidden()
             api.expect(north).to_be_hidden()
-            page.goto(url + path)
+            page.goto(url + path + board)
             page.wait_for_selector('.maplibregl-canvas')
             api.expect(toggle).to_be_in_viewport(ratio=1)
             api.expect(toggle).to_have_text('3D')

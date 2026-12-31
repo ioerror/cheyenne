@@ -186,7 +186,7 @@ def test_sky_layer(site, monkeypatch, suffix, world):
             page = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True)
             page.set_default_timeout(10000)
             page.on('pageerror', lambda error: errors.append(str(error)))
-            page.goto(url + suffix)
+            page.goto(url + suffix + '#full')
             page.wait_for_selector('#flat' if suffix else '#globe canvas')
             if not suffix:
                 page.locator('#flat').wait_for(state='detached')

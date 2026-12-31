@@ -56,7 +56,7 @@ def test_location_layer(site, monkeypatch, suffix):
         api.expect(page.locator('#panel')).to_be_hidden()
         page.locator('#fit').tap()
         api.expect(aircraft.first).to_be_visible()
-        page.goto(url + suffix)
+        page.goto(url + suffix + '#full')
         page.wait_for_selector('#flat' if suffix else '#globe canvas')
         if not suffix:
             page.locator('#flat').wait_for(state='detached')

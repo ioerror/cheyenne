@@ -94,7 +94,7 @@ def assets():
     vendor = board / 'vendor'
     for name in ('globe', 'basemap', 'state', 'meteo', 'schedule', 'util', 'maritime-registration'):
         yield board / 'js' / (name + '.js')
-    for name in ('world.css', 'world.js', 'world-area.js', 'world-clouds.js', 'world-imagery.js', 'world-borders.js', 'perspective.js', 'traffic.js', 'i18n.js', 'track.js', 'inspect.js', 'inspect.css',
+    for name in ('world.css', 'world.js', 'explore.css', 'explore.js', 'world-area.js', 'world-clouds.js', 'world-imagery.js', 'world-borders.js', 'perspective.js', 'traffic.js', 'i18n.js', 'track.js', 'inspect.js', 'inspect.css',
                  'nearby.js', 'nearby.css', 'orbits.js', 'orbits.css'):
         yield ROOT / 'viewer' / name
     yield board / 'css/board.css'

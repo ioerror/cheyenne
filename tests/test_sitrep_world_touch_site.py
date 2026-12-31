@@ -32,7 +32,7 @@ def test_flat_map_recovery_and_pinch(site, monkeypatch):
         page.route('**/world-assets/maplibre-gl.js', lambda route: route.abort())
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(url)
+        page.goto(url + '#full')
         api.expect(page.locator('#world-mode')).to_contain_text('Flat map in use')
         point = page.locator('#points .observation')
         api.expect(point).to_have_text('27')

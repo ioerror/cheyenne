@@ -1,0 +1,90 @@
+import json
+import time
+
+import pytest
+
+from sitrep.store import digest
+from test_prepare_world import publish
+from tools import prepare_world
+
+
+def update(folder, categories, events=(), age=0, **extra):
+    latest = folder / 'data/latest.json'
+    data = json.loads((folder / json.loads(latest.read_text())['snapshot']).read_bytes())
+    now = int(time.time())
+    data.update(sources=[dict(category=k, id=k, name=k, success=now - age, interval=60) for k in categories],
+                events=events, **extra)
+    body = json.dumps(data).encode()
+    path = 'data/snapshots/' + digest(body) + '.json'
+    (folder / path).write_bytes(body)
+    latest.write_text(json.dumps(dict(version=1, snapshot=path, generated=now)))
+
+
+@pytest.fixture
+def home(site, monkeypatch):
+    folder, url = site
+    monkeypatch.setattr('common.CACHE', str(folder.parent / 'cache'))
+    monkeypatch.setattr(prepare_world, 'coastline', lambda path: dict(type='MultiPolygon', coordinates=[]))
+    for code, name, x, layers in [('xx', 'North', 0, ['aviation', 'power']),
+                                  ('yy', 'Caf\u00e9', -65, ['aviation', 'maritime']),
+                                  ('zz', 'West', -90, [])]:
+        publish(folder / code, name, code.upper(), (x, 20))
+        update(folder / code, layers)
+    prepare_world.build(folder, folder / 'land.zip')
+    return folder, url
+
+
+@pytest.fixture
+def phone():
+    api = pytest.importorskip('playwright.sync_api')
+    with api.sync_playwright() as pw:
+        browser = pw.chromium.launch(args=['--enable-unsafe-swiftshader'])
+        page = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True)
+        page.set_default_timeout(15000)
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        yield page
+        browser.close()
+        assert not errors
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('suffix', ['?simple', ''])
+def test_explore_world(home, phone, suffix):
+    _, url = home
+    phone.goto(url + suffix)
+    if not suffix:
+        phone.locator('#globe canvas').wait_for()
+        phone.locator('#flat').wait_for(state='detached')
+    phone.locator('#pins .place[aria-label="North"]').tap()
+    assert phone.locator('#open-region').get_attribute('href') == url + 'xx/' + suffix
+    phone.locator('#explore-tools button').tap()
+    search = phone.locator('#explore input')
+    search.fill('cafe')
+    assert phone.locator('.destination b').all_text_contents() == ['Caf\u00e9']
+    phone.locator('.destination').tap()
+    assert phone.locator('#open-region').get_attribute('href') == url + 'yy/' + suffix
+    phone.locator('#explore button[aria-label="Layers"]').tap()
+    phone.locator('.destination').filter(has_text='Power').tap()
+    assert phone.locator('#open-region').inner_text() == 'Open North map'
+    phone.locator('#explore button[aria-label="Layers"]').tap()
+    phone.locator('.destination').filter(has_text='Aircraft').tap()
+    assert phone.locator('.destination').count() == 2
+    phone.locator('#switch-view').tap()
+    phone.locator('#world-menu').wait_for()
+    phone.locator('#switch-view').tap()
+    phone.locator('#explore').wait_for()
+    for w, height in ((320, 568), (844, 390), (1366, 768)):
+        phone.set_viewport_size(dict(width=w, height=height))
+        assert phone.locator('#switch-view').bounding_box()['x'] > 0
+        assert phone.locator('#explore').evaluate('el => el.scrollWidth <= el.clientWidth')
+
+
+@pytest.mark.browser
+def test_notices_without_boundaries(home, phone):
+    folder, url = home
+    update(folder / 'zz', [], airspace=dict(firs=[], notices=[dict(id='notice')], sources=[]))
+    phone.goto(url + '?simple')
+    phone.get_by_role('button', name='Layers', exact=True).tap()
+    phone.locator('.destination').filter(has_text='Flight notices').tap()
+    assert phone.locator('#open-region').get_attribute('href') == url + 'zz/?simple'

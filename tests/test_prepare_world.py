@@ -156,7 +156,7 @@ def test_board(tmp_path, monkeypatch):
             page.route('**/*', serve)
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.set_default_timeout(12000)
-            page.goto('https://127.0.0.1/world/' + suffix)
+            page.goto('https://127.0.0.1/world/' + suffix + '#full')
             planes = page.locator('.vehicle[data-category=aviation]')
             planes.wait_for()
             page.locator(selector).wait_for()
@@ -199,7 +199,7 @@ def test_board(tmp_path, monkeypatch):
             ships.tap()
             assert not page.locator('.vehicle').count()
             page.locator('.region-pin').tap()
-            page.wait_for_url('**/world/xx/')
+            page.wait_for_url('**/world/xx/' + suffix)
             page.close()
         browser.close()
     assert not errors
