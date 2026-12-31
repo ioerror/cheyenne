@@ -1,0 +1,23 @@
+name: Apple startup
+on:
+  push:
+    branches: ["verify/apple-startup"]
+permissions:
+  contents: read
+jobs:
+  trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macOS, iOS]
+    runs-on: macos-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install briefcase==0.4.8
+      - run: python -u tools/trace_apple.py ${{ matrix.platform }}

@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: ["verify/apple-startup"]
   pull_request:
 
 permissions:
