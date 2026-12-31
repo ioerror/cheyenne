@@ -21,7 +21,7 @@ def replace(path, before, after):
 def instrument(tree):
     launcher = tree / 'mobile/app.py'
     for line, step in [('world = mobile_regions.prepare(data)', 'regions'),
-                       ('return mobile_server.PhoneServer(world, port).start()', 'server')]:
+                       ('if unix_socket:', 'server')]:
         marker = f"""with open(os.environ['CHEYENNE_BENCH'], 'a') as output:
         print('{{"phase":"{step}"}}', file=output)
     """

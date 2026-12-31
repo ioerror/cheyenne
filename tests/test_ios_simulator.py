@@ -1,6 +1,7 @@
+import errno
 from pathlib import Path
 import plistlib
-from unittest.mock import Mock, call
+from unittest.mock import MagicMock, Mock, call
 
 import pytest
 
@@ -21,22 +22,23 @@ def test_select_available_phone():
     assert check_ios.select(devices) == (phone, prefix + '17-5')
 
 
-@pytest.mark.parametrize('status,body', [(200, b''), (403, b'private'), (403, b'')])
-def test_check_private_board(tmp_path, monkeypatch, status, body):
+@pytest.mark.parametrize('status', [0, errno.ETIMEDOUT, errno.ECONNREFUSED])
+def test_check_private_board(tmp_path, monkeypatch, status):
     archive = tmp_path / 'Library/data/ais-archive.db'
     archive.parent.mkdir(parents=True)
     archive.touch()
-    client = Mock()
-    client.getresponse.return_value.status = status
-    client.getresponse.return_value.read.return_value = body
-    monkeypatch.setattr(check_ios, 'HTTPConnection', Mock(return_value=client))
-    if status == 403 and not body:
+    (archive.parent.parent / 'board-unix').touch()
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.connect_ex.return_value = status
+    monkeypatch.setattr(check_ios.socket, 'socket', Mock(return_value=client))
+    if status == errno.ECONNREFUSED:
         check_ios.verify(tmp_path)
     else:
-        with pytest.raises(RuntimeError, match='session'):
+        with pytest.raises(RuntimeError, match='closed'):
             check_ios.verify(tmp_path)
-    client.request.assert_called_once_with('GET', '/')
-    client.close.assert_called_once_with()
+    client.connect_ex.assert_called_once_with(('127.0.0.1', 8642))
+    client.__exit__.assert_called_once()
 
 
 @pytest.mark.parametrize('fail', [True, False])
