@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: ["verify/release-ios"]
   pull_request:
 
 permissions:
