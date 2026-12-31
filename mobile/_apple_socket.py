@@ -14,7 +14,7 @@ class BoardRequests(NSObject, protocols=[ObjCProtocol('WKURLSchemeHandler')]):
     @objc_method
     def webView_startURLSchemeTask_(self, view, task) -> None:
         key = task.ptr.value
-        self.pending[key] = self.loop.create_task(self.reply(task, key))
+        self.pending[key] = self.loop.create_task(reply(self, task, key))
 
     @objc_method
     def webView_stopURLSchemeTask_(self, view, task) -> None:
@@ -22,27 +22,28 @@ class BoardRequests(NSObject, protocols=[ObjCProtocol('WKURLSchemeHandler')]):
         if job:
             job.cancel()
 
-    async def reply(self, task, key):
-        try:
-            request = task.request
-            headers = py_from_ns(request.allHTTPHeaderFields) or {}
-            body = py_from_ns(request.HTTPBody) or b''
-            status, fields, data = await asyncio.to_thread(
-                self.site.request, str(request.HTTPMethod), str(request.URL.absoluteString), headers, body)
-            response = ObjCClass('NSHTTPURLResponse').alloc().initWithURL_statusCode_HTTPVersion_headerFields_(
-                request.URL, status, 'HTTP/1.1', fields)
-            if key in self.pending:
-                task.didReceiveResponse_(response)
-            if key in self.pending and data:
-                task.didReceiveData_(data)
-            if key in self.pending:
-                task.didFinish()
-        except Exception:
-            if key in self.pending:
-                task.didFailWithError_(ObjCClass('NSError').errorWithDomain_code_userInfo_(
-                    'NSURLErrorDomain', -1011, None))
-        finally:
-            self.pending.pop(key, None)
+
+async def reply(handler, task, key):
+    try:
+        request = task.request
+        headers = py_from_ns(request.allHTTPHeaderFields) or {}
+        body = py_from_ns(request.HTTPBody) or b''
+        status, fields, data = await asyncio.to_thread(
+            handler.site.request, str(request.HTTPMethod), str(request.URL.absoluteString).partition('#')[0], headers, body)
+        response = ObjCClass('NSHTTPURLResponse').alloc().initWithURL_statusCode_HTTPVersion_headerFields_(
+            request.URL, status, 'HTTP/1.1', fields)
+        if key in handler.pending:
+            task.didReceiveResponse_(response)
+        if key in handler.pending and data:
+            task.didReceiveData_(data)
+        if key in handler.pending:
+            task.didFinish()
+    except Exception:
+        if key in handler.pending:
+            task.didFailWithError_(ObjCClass('NSError').errorWithDomain_code_userInfo_(
+                'NSURLErrorDomain', -1011, None))
+    finally:
+        handler.pending.pop(key, None)
 
 
 class BoardImpl(webview.WebView):

@@ -132,7 +132,8 @@ def test_unix_bridge_rejects_bad_requests(unix_site):
     url = site.origin + '/'
     for headers in ({'Host': 'bad'}, {'Content-Length': '1'}, {'X-Test': 'bad\r\nheader'},
                     {'Origin': site.origin, 'origin': site.origin}, {'Cookie': 'bad'},
-                    {'Transfer-Encoding': 'chunked'}, {'Referer': 'https://localhost/'}):
+                    {'Transfer-Encoding': 'chunked'}, {'Referer': 'https://localhost/'}, {'Foo': None},
+                    {'Origin': 'null'}, {'Sec-Fetch-Site': 'cross-site'}, {'Origin': ' ' + site.origin}):
         assert site.request('GET', url, headers, None)[0] >= 400
     assert site.request('DELETE', url, {}, None)[0] == 405
     assert site.request('POST', url, {}, b'x' * 16384)[0] == 413

@@ -40,10 +40,10 @@ import traceback
 from .app import trace''')
     replace(path, '        key = task.ptr.value', '''        trace("request")
         key = task.ptr.value''')
-    replace(path, '            response = ObjCClass', '''            trace(str(status) + ' ' + str(request.URL.absoluteString)[:125])
-            response = ObjCClass''')
-    replace(path, '        except Exception:', '''        except Exception:
-            trace(traceback.format_exc())''')
+    replace(path, '        response = ObjCClass', '''        trace(str(status) + ' ' + str(request.URL.absoluteString)[:125])
+        response = ObjCClass''')
+    replace(path, '    except Exception:', '''    except Exception:
+        trace(traceback.format_exc())''')
     path = Path('tools/mobile_server.py')
     replace(path, 'import common', '''import common
 from cheyenne_phone.app import trace''')
@@ -56,7 +56,7 @@ from cheyenne_phone.app import trace''')
 
 def verify(root):
     path = None
-    for _ in range(120):
+    for _ in range(85):
         if not path:
             path = next(root.glob('**/cheyenne-socket-check.txt'), None)
         if path:

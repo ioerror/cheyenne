@@ -268,7 +268,7 @@ class UnixPhoneServer(PhoneServer):
             return 503, {}, b''
         if method not in ('GET', 'HEAD', 'POST'):
             return 405, {}, b''
-        if not url.startswith(self.origin + '/') or not re.fullmatch(r'[!-~]{1,16384}', url):
+        if not isinstance(url, str) or not url.startswith(self.origin + '/') or not re.fullmatch(r'[!-~]{1,16384}', url):
             return 403, {}, b''
         target = url[len(self.origin):]
         path = target.partition('?')[0]
@@ -277,14 +277,14 @@ class UnixPhoneServer(PhoneServer):
             return 400, {}, b''
         if body is None:
             body = b''
-        if not isinstance(body, bytes) or (method != 'POST' and body):
+        if not isinstance(body, bytes) or (method != 'POST' and body) or not hasattr(headers, 'items'):
             return 400, {}, b''
         if len(body) >= 16384:
             return 413, {}, b''
         fields = {}
         for key, value in headers.items():
-            if (not re.fullmatch('[a-zA-Z0-9-]+', key) or key.lower() in fields
-                    or not re.fullmatch('[ -~]*', value)):
+            if (not isinstance(key, str) or not isinstance(value, str) or key.lower() in fields
+                    or not re.fullmatch('[a-zA-Z0-9-]{1,128}', key) or not re.fullmatch('[ -~]{0,8192}', value)):
                 return 400, {}, b''
             fields[key.lower()] = value
         if (fields.keys() & {'transfer-encoding', 'expect', 'cookie', 'authorization', 'proxy-authorization'}
@@ -292,7 +292,8 @@ class UnixPhoneServer(PhoneServer):
             return 400, {}, b''
         if fields.get('host', self.host) != self.host:
             return 421, {}, b''
-        if 'referer' in fields and not fields['referer'].startswith(self.origin + '/'):
+        if (fields.get('origin', '' if method == 'POST' else self.origin) != self.origin
+                or 'referer' in fields and not fields['referer'].startswith(self.origin + '/')):
             return 403, {}, b''
         allowed = {'origin', 'sec-fetch-site', 'content-type', 'x-cheyenne-watch'}
         forwarded = {name: fields[name] for name in allowed if name in fields}
@@ -307,6 +308,7 @@ class UnixPhoneServer(PhoneServer):
                     data = response.read(self.max_response + 1)
                     if len(data) > self.max_response:
                         return 413, {}, b''
-                    return response.status, dict(response.getheaders()), data
+                    return response.status, {key: value for key, value in response.getheaders()
+                                             if key.lower() != 'set-cookie'}, data
         except (HTTPException, OSError):
             return 503, {}, b''
