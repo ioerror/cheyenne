@@ -28,7 +28,11 @@ def test_private_storage_and_loopback(tmp_path):
                         'String b = getIntent().getStringExtra("org.beeware.ARGV");')
     manifest = parent / 'AndroidManifest.xml'
     manifest.write_text('<application android:allowBackup="true"/>')
+    apk = tmp_path / 'app/build/outputs/apk/debug/app-debug.apk'
+    apk.parent.mkdir(parents=True)
+    apk.write_bytes(b'old package')
     protect_android(tmp_path)
+    assert not apk.exists()
     protect_android(tmp_path)
     assert activity.read_text() == 'String a = null;String b = null;'
     assert 'android:allowBackup="false"' in manifest.read_text()

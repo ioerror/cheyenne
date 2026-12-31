@@ -40,6 +40,10 @@ def protect_android(project):
     </domain-config>
 </network-security-config>
 """, encoding='ascii')
+    apk = project / 'app/build/outputs/apk/debug/app-debug.apk'
+    if apk.resolve() != apk:
+        raise ValueError('Keep the debug package in the Android build directory.')
+    apk.unlink(missing_ok=True)
 
 
 def protect_ios(project):
