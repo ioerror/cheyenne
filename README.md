@@ -1287,7 +1287,7 @@ Extending it:
 
 ## Development
 
-### Phone prototype
+### Phone and Mac prototypes
 
 Run the build from a Git checkout. Use `iOS` in place of `android` on a Mac
 with Xcode. Omit `--land` and its path for a grid without coastlines.
@@ -1302,6 +1302,11 @@ Open a region and select **Update region** to collect its reports.
 On a Mac with Xcode and an iOS 17 or later simulator, run
 `uv run --python 3.12 --with briefcase==0.4.8 python tools/check_ios.py`.
 The **iPhone simulator** workflow runs this test on request.
+
+For a native Mac window with the same local server and WebKit board, run
+`uv run --python 3.12 --group dev --with briefcase==0.4.8 poe phone macOS`.
+Open `build/cheyenne_phone/macos/app/Cheyenne.app` on a Mac with the same
+processor type. The **Mac desktop** workflow tests the app on request.
 
 ### Tests
 

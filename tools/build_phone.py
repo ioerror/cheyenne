@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+PROJECTS = {'android': 'android/gradle', 'iOS': 'ios/xcode', 'macOS': 'macos/app'}
 if __name__ == '__main__':
     sys.path.insert(0, str(ROOT))
 
@@ -55,6 +56,12 @@ def protect_ios(project):
     if (path.parent.parent != project or path.resolve() != path
             or path.name not in ('Info.plist', f'{path.parent.name}-Info.plist')):
         raise ValueError('Check the iOS app settings.')
+    limit_http(path)
+
+
+def limit_http(path):
+    if path.resolve() != path:
+        raise ValueError('Keep the app settings in the build directory.')
     info = plistlib.loads(path.read_bytes())
     info['NSAppTransportSecurity'] = {
         'NSExceptionDomains': {'127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': True}}
@@ -63,8 +70,8 @@ def protect_ios(project):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Build the Cheyenne phone app.')
-    parser.add_argument('platform', choices=['android', 'iOS'])
+    parser = argparse.ArgumentParser(description='Build Cheyenne with Briefcase.')
+    parser.add_argument('platform', choices=PROJECTS)
     parser.add_argument('--land', type=Path)
     parser.add_argument('--simulator')
     args = parser.parse_args()
@@ -76,15 +83,21 @@ def main():
     android = args.platform == 'android'
     if android:
         os.environ.setdefault('SOURCE_DATE_EPOCH', '315532800')
-    project = ROOT / 'build/cheyenne_phone' / ('android/gradle' if android else 'ios/xcode')
+    project = ROOT / 'build/cheyenne_phone' / PROJECTS[args.platform]
     cmd = 'update' if project.exists() else 'create'
     options = ['-r'] if cmd == 'update' else []
+    if args.platform == 'macOS':
+        options.append('--no-input')
     subprocess.run([sys.executable, '-m', 'briefcase', cmd, args.platform, *options], cwd=ROOT, check=True)
     if android:
         protect_android(project)
+    elif args.platform == 'macOS':
+        limit_http(project / 'Cheyenne.app/Contents/Info.plist')
     else:
         protect_ios(project)
     target = ['-d', args.simulator, '--no-input'] if args.simulator else []
+    if args.platform == 'macOS':
+        target.append('--no-input')
     subprocess.run([sys.executable, '-m', 'briefcase', 'build', args.platform, *target], cwd=ROOT, check=True)
 
 

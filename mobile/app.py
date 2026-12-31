@@ -59,7 +59,8 @@ def main():
         site = None
 
         def startup(self):
-            self.main_window = toga.MainWindow(title=self.formal_name)
+            options = {'size': (1100, 720)} if current_platform == 'macOS' else {}
+            self.main_window = toga.MainWindow(title=self.formal_name, **options)
             self.main_window.content = toga.Label('Opening local maps...')
             self.main_window.show()
 
@@ -76,7 +77,8 @@ def main():
 
         async def show_maps(self, flat=False):
             try:
-                platform = import_module('._' + current_platform.lower(), __package__)
+                adapter = 'apple' if current_platform in ('iOS', 'macOS') else current_platform.lower()
+                platform = import_module('._' + adapter, __package__)
                 self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache)
                 if self is not toga.App.app:
                     return
