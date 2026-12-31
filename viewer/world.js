@@ -7,7 +7,7 @@ import {worldArea} from './world-area.js';
 import {cameraControls,fitFlight,projector} from './perspective.js';
 import {initGlobe, map, setGridVisible, updateNight} from './globe.js';
 import {S} from './state.js';
-import {flatFrame,inspector,trackFrame} from './inspect.js';
+import {flatFrame,inspector,symbolKey,trackFrame} from './inspect.js';
 import {nearbyPanel} from './nearby.js';
 import {tr} from './i18n.js';
 import {$, clamp, h, hms, dmy, nightPolygon} from './util.js';
@@ -122,6 +122,7 @@ function show(id, ids, detailsOnly = false) {
     inspection.start(group[0]);
     return;
   }
+  rows.append(symbolKey(group));
   detailRegions = new Set(group.map(row => row.region));
   group.sort((a,b) => flagOrder(b) - flagOrder(a));
   let index = 0;

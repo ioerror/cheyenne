@@ -129,7 +129,7 @@ dialog::backdrop{background:#020a11a6}
 #detail{overflow-wrap:anywhere}
 h2{font-size:21px;line-height:1.32;margin-bottom:15px;letter-spacing:-.5px}
 #detail p{margin:11px 0;color:var(--mute);font-size:14px}
-#detail .tag{margin-bottom:13px}
+#detail .tag{margin-bottom:13px;flex-wrap:wrap}
 #detail a{color:var(--sea)}
 #detail section{padding:15px 0 10px;border-top:1px solid var(--line)}
 #detail section p{margin:6px 0;font-size:13px}
