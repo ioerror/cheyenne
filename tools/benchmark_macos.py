@@ -19,7 +19,15 @@ def replace(path, before, after):
 
 
 def instrument(tree):
+    launcher = tree / 'mobile/app.py'
+    for line, step in [('world = mobile_regions.prepare(data)', 'regions'),
+                       ('return mobile_server.PhoneServer(world, port).start()', 'server')]:
+        marker = f"""with open(os.environ['CHEYENNE_BENCH'], 'a') as output:
+        print('{{"phase":"{step}"}}', file=output)
+    """
+        replace(launcher, line, marker + line)
     board = tree / 'web/js/main.js'
+    replace(board, 'async function boot() {', 'async function boot() {\n  report({phase: "board"});')
     replace(board, 'const offline = phone && !(await phone.online);', '''const offline = true;
   Object.assign(document.getElementById('globe').style, {width: '960px', height: '600px'});''')
     replace(board, "land = await getJSON('/dynamic/world/world-assets/land.geojson').catch(() => "
@@ -62,12 +70,14 @@ def memory(rows, root, baseline, native):
 
 
 def trial(bundle, name, profile, marker):
+    (profile / 'window.json').unlink(missing_ok=True)
     marker.write_text('')
     baseline = processes()
     start = time.monotonic()
     ready = last = 0
     peak = 0
     settled = []
+    phase = None
     with launch(bundle, CHEYENNE_USER_DATA=str(profile), CHEYENNE_KEY_STORE='file',
                 CHEYENNE_BENCH=str(marker)) as app:
         while time.monotonic() - start < 90:
@@ -83,6 +93,9 @@ def trial(bundle, name, profile, marker):
             lines = marker.read_text().split('\n')[:-1]
             if lines:
                 event = json.loads(lines[-1])
+                if event.get('phase') and phase != event['phase']:
+                    phase = event['phase']
+                    print(f'{name} {phase}: {now - start:.2f} s', flush=True)
                 if 'error' in event:
                     raise RuntimeError(f'{name}: {event["error"]}')
                 if 'ready' in event and not ready:
@@ -90,11 +103,11 @@ def trial(bundle, name, profile, marker):
                         raise RuntimeError(f'Check the {name} map size: {event}')
                     ready = time.monotonic()
                 if 'elapsed' in event:
-                    if not settled or not event['visible'] or len(event['elapsed']) != 60:
-                        raise RuntimeError('The map test did not finish.')
+                    if not settled or event['visible'] < 1000 or len(event['elapsed']) != 60:
+                        raise RuntimeError(f'Check {name} samples: {len(settled)} idle, {event["visible"]} points.')
                     rss, count, helpers = map(median, zip(*settled))
-                    if count < 2 or (name == 'Native' and not helpers):
-                        raise RuntimeError(f'Check the {name} helper processes.')
+                    if count < 3 or (name == 'Native' and helpers < 2):
+                        raise RuntimeError(f'Check {name}: {count} processes and {helpers} WebKit helpers.')
                     return dict(ready_ms=round((ready - start) * 1000), idle_mib=round(rss, 1),
                                 peak_mib=round(peak, 1), processes=count, webkit_helpers=helpers,
                                 move_ms=round(median(event['elapsed']), 2),
@@ -149,6 +162,7 @@ if __name__ == '__main__':
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
         print('Medians of four alternating runs after one warm-up per app.', file=output)
         print('Summed RSS includes new WebKit helpers and can count shared pages twice.', file=output)
+        print('Startup includes the boot screen. Each move ends at the next map render event.', file=output)
         print('Map moves use 1,000 offline points on a 960 by 600 canvas.', file=output)
         print('\n| Metric | Native | Electron |\n|---|---:|---:|', file=output)
         for key, value in result['summary']['Native'].items():

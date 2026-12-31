@@ -20,14 +20,17 @@ async function measureBoard(map) {
   }));
   map.addSource('sample', {type: 'geojson', data: {type: 'FeatureCollection', features}});
   map.addLayer({id: 'sample', type: 'circle', source: 'sample', paint: {'circle-radius': 3}});
-  while (!map.isSourceLoaded('sample')) await frame();
+  const visible = () => map.queryRenderedFeatures({layers: ['sample']}).length;
+  map.jumpTo({center: [20, 30], zoom: 2.1});
+  while (!map.isSourceLoaded('sample') || visible() < features.length) await frame();
   const elapsed = [];
-  for (let i = 0; i < 60; i++) {
+  for (let i = 1; i <= 60; i++) {
     const rendered = new Promise(resolve => map.once('render', resolve));
     const start = performance.now();
-    map.jumpTo({center: [20 + i / 3, 30], zoom: 2 + i / 60});
+    map.jumpTo({center: [20 + i / 3, 30], zoom: 2.1 + i / 240});
     await rendered;
     elapsed.push(performance.now() - start);
   }
-  await report({elapsed, visible: map.queryRenderedFeatures({layers: ['sample']}).length});
+  while (!map.isSourceLoaded('sample') || visible() < features.length) await frame();
+  await report({elapsed, visible: visible()});
 }

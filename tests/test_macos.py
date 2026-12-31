@@ -19,7 +19,7 @@ def test_mac_memory_counts_each_helper_once(monkeypatch):
 
 def test_mac_workload_is_offline(monkeypatch, tmp_path):
     measure = benchmark(monkeypatch)
-    for name in ('web/js/main.js', 'web/js/globe.js', 'desktop/main.js', 'server.py'):
+    for name in ('web/js/main.js', 'web/js/globe.js', 'desktop/main.js', 'server.py', 'mobile/app.py'):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(measure.ROOT / name, path)
@@ -30,3 +30,4 @@ def test_mac_workload_is_offline(monkeypatch, tmp_path):
     server = (tmp_path / 'server.py').read_text(encoding='utf-8')
     assert 'args.share_ais_logger, mobile=True)' in server
     compile(server, 'server.py', 'exec')
+    compile((tmp_path / 'mobile/app.py').read_text(encoding='ascii'), 'app.py', 'exec')
