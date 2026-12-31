@@ -54,3 +54,12 @@ static = ["regional", "world"]
 accounts = "python tools/serve_world.py --accounts private/reader/accounts.json --init-accounts"
 serve = "python tools/serve_world.py --root dist/world --accounts private/reader/accounts.json --cert private/reader/cert.pem --key private/reader/key.pem --bind ${BOARD_BIND:-127.0.0.1}"
 deploy = "python tools/sync_world.py --source dist/world --host=${HOST} --path=${DEST}"
+
+[tool.briefcase]
+project_name = "Cheyenne"
+bundle = "org.cheyenne"
+
+[tool.briefcase.app.cheyenne_phone]
+formal_name = "Cheyenne"
+sources = ["build/mobile/src/cheyenne_phone"]
+requires = ["tzdata==2026.6", "websockets==15.0.1", "certifi==2026.11.20"]
