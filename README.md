@@ -1306,7 +1306,8 @@ The **iPhone simulator** workflow runs this test on request.
 For a native Mac window with the same local server and WebKit board, run
 `uv run --python 3.12 --group dev --with briefcase==0.4.8 poe phone macOS`.
 Open `build/cheyenne_phone/macos/app/Cheyenne.app` on a Mac with the same
-processor type. The **Mac desktop** workflow tests the app on request.
+processor type. The **Mac desktop** workflow tests the app and compares its size,
+start time, memory use, and map speed with Electron.
 
 ### Tests
 
