@@ -42,6 +42,17 @@ const key = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLow
 const button = (label,onclick,...items) => h('button',{'aria-label':label,onclick},...items);
 const heading = text => h('h3',null,text);
 
+function changes(counts,before) {
+  const notes = [];
+  for (const [label,total] of Object.entries(counts)) {
+    const old = before?.[label];
+    if (!Number.isSafeInteger(old) || old < 0) continue;
+    const diff = total - old;
+    if (Math.abs(diff) >= Math.max(5,old/4)) notes.push(label+' '+(diff > 0 ? '+' : '')+diff);
+  }
+  return notes.join(' / ');
+}
+
 export function explorer(regions,preview,switchView,redraw) {
   const host = $('#map'), pins = $('#pins');
   const places = regions.map(region => ({
@@ -69,7 +80,7 @@ export function explorer(regions,preview,switchView,redraw) {
     const place = places.find(p => p.region.url === target.origin + target.pathname);
     if (!place || place.region.denied) return;
     const recent = visits().filter(item => item.id !== place.id);
-    try {localStorage.setItem(historyKey,JSON.stringify([{id:place.id},...recent].slice(0,4)));} catch {}
+    try {localStorage.setItem(historyKey,JSON.stringify([{id:place.id,counts:place.region.counts},...recent].slice(0,4)));} catch {}
   }
   document.addEventListener('click',remember);
   window.addEventListener('pageshow',event => {if (event.persisted && open()) tab(false);});
@@ -140,6 +151,8 @@ export function explorer(regions,preview,switchView,redraw) {
       'Open ',place.name,' map',icon('external'));
     const note = layer ? layer[2] + '.' : 'Select a marker to see its source and report time.';
     list.append(back,h('h2',{},place.name),h('p',{},note),link);
+    if (place.delta) list.append(h('p',{class:'delta'},'Since your last visit, ',place.delta,
+      '. Counts depend on receiver coverage.'));
     if (place.layers.length) list.append(heading('Available layers'),h('div',{class:'topics'},
       place.layers.map(([,title]) => h('span',{},icon(title),title))));
   }
@@ -152,6 +165,11 @@ export function explorer(regions,preview,switchView,redraw) {
   }
 
   function render() {
+    const history = visits();
+    for (const place of places) {
+      const previous = history.find(item => item.id === place.id);
+      place.delta = previous ? changes(place.region.counts || {},previous.counts) : '';
+    }
     const offset = list.scrollTop, focus = document.activeElement;
     const focused = list.contains(focus);
     list.replaceChildren();
@@ -181,7 +199,7 @@ export function explorer(regions,preview,switchView,redraw) {
         const title = layer ? layer[1] : query ? 'Search results' : 'Places to explore';
         list.append(h('div',{class:'discover'},heading(title),button(null,surprise,icon('shuffle'),'Surprise me')));
       }
-      const recent = layer || query ? [] : visits().map(item => places.find(p => p.id === item.id)).filter(p => p.region.snapshot);
+      const recent = layer || query ? [] : history.map(item => places.find(p => p.id === item.id)).filter(p => p.region.snapshot);
       if (recent.length) {
         const clear = button('Clear recent regions',() => {
           try {localStorage.removeItem(historyKey);} catch {}
@@ -214,8 +232,11 @@ export function explorer(regions,preview,switchView,redraw) {
   }
 
   function entry(place,topic) {
-    return row(place.name,topic?.[2] || place.layers.map(t => t[1]).join(' / ') || 'Explore the map',
+    const item = row(place.name,topic?.[2] || place.layers.map(t => t[1]).join(' / ') || 'Explore the map',
       topic?.[1] || 'pin',() => choose(place));
+    if (place.delta) item.querySelector('small').replaceChildren(
+      h('span',{class:'delta'},place.delta+' since your visit'));
+    return item;
   }
 
   search.onfocus = () => expand(true);

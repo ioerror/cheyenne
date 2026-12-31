@@ -96,3 +96,4 @@
 #explore :is(.recent,.discover){display:flex;align-items:center;justify-content:space-between}
 #explore :is(.recent,.discover) h3{margin:0}
 #explore :is(.recent,.discover) button{font-size:13px;color:var(--sea);padding-left:12px}
+#explore .delta{color:#ffd392}
