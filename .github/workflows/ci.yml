@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: ["verify/android-socket"]
   pull_request:
 
 permissions:
