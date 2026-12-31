@@ -172,15 +172,20 @@ jobs:
           python tools/build_phone.py macOS
           python tools/check_macos.py
           ditto -c -k --sequesterRsrc --keepParent build/cheyenne_phone/macos/app/Cheyenne.app artifacts/Cheyenne-${{ matrix.id }}.zip
-      - name: Test the iOS simulator app and build the device app
+      - name: Build and test the iOS simulator app
         if: matrix.target == 'iOS'
         run: |
           python tools/check_ios.py
           project="$PWD/build/cheyenne_phone/ios/xcode"
           ditto -c -k --keepParent "$project/build/Debug-iphonesimulator/Cheyenne.app" artifacts/Cheyenne-ios-simulator.zip
+      - name: Build the iOS device app without a provisioning profile
+        if: matrix.target == 'iOS'
+        run: |
+          project="$PWD/build/cheyenne_phone/ios/xcode"
           xcodebuild build -quiet -project "$project/Cheyenne.xcodeproj" -scheme Cheyenne \
             -configuration Release -destination "generic/platform=iOS" -sdk iphoneos \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO "SYMROOT=$project/build"
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=- \
+            EXPANDED_CODE_SIGN_IDENTITY=- "SYMROOT=$project/build"
           ditto -c -k --keepParent "$project/build/Release-iphoneos/Cheyenne.app" artifacts/Cheyenne-ios-unsigned.zip
       - uses: actions/upload-artifact@v4
         with:
