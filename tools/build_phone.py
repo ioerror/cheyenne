@@ -1,6 +1,7 @@
 import argparse
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 
@@ -41,20 +42,39 @@ def protect_android(project):
 """, encoding='ascii')
 
 
+def protect_ios(project):
+    import tomllib
+
+    paths = tomllib.loads((project / 'briefcase.toml').read_text(encoding='utf-8'))['paths']
+    path = project / paths['info_plist_path']
+    if path.name != 'Info.plist' or path.resolve() != path or project not in path.parents:
+        raise ValueError('Check the iOS app settings.')
+    info = plistlib.loads(path.read_bytes())
+    info['NSAppTransportSecurity'] = {
+        'NSExceptionDomains': {'127.0.0.1': {'NSExceptionAllowsInsecureHTTPLoads': True}}
+    }
+    path.write_bytes(plistlib.dumps(info))
+
+
 def main():
     parser = argparse.ArgumentParser(description='Build the Cheyenne phone app.')
-    parser.add_argument('platform', choices=['android'])
+    parser.add_argument('platform', choices=['android', 'iOS'])
     parser.add_argument('--land', type=Path)
     args = parser.parse_args()
     stage_mobile.stage()
     if args.land:
         mobile_maps.build(args.land)
-    os.environ.setdefault('SOURCE_DATE_EPOCH', '315532800')
-    project = ROOT / 'build/cheyenne_phone/android/gradle'
+    android = args.platform == 'android'
+    if android:
+        os.environ.setdefault('SOURCE_DATE_EPOCH', '315532800')
+    project = ROOT / 'build/cheyenne_phone' / ('android/gradle' if android else 'ios/xcode')
     cmd = 'update' if project.exists() else 'create'
     options = ['-r'] if cmd == 'update' else []
     subprocess.run([sys.executable, '-m', 'briefcase', cmd, args.platform, *options], cwd=ROOT, check=True)
-    protect_android(project)
+    if android:
+        protect_android(project)
+    else:
+        protect_ios(project)
     subprocess.run([sys.executable, '-m', 'briefcase', 'build', args.platform], cwd=ROOT, check=True)
 
 

@@ -40,6 +40,7 @@ lint = { shell = "python -m pyflakes *.py tests" }
 unit = "python -m pytest -p no:cacheprovider -m 'not browser' -q"
 test = ["lint", "unit"]
 browser = "python -m pytest -p no:cacheprovider -m browser -q"
+phone = "python tools/build_phone.py"
 desktop-test = { cmd = "npm test", cwd = "desktop" }
 desktop = { shell = "npm ci && npm test && npm run build:server && node scripts/smoke-server.js && npx electron-builder --publish never", cwd = "desktop", env = { CHEYENNE_BUILD_PYTHON = "python" } }
 prepare-map = "python tools/prepare_map.py --region ${REGION:-jamaica}"
@@ -77,3 +78,7 @@ build_gradle_extra_content = '''
 chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview")
 chaquopy.defaultConfig.extractPackages("cheyenne_phone")
 '''
+
+[tool.briefcase.app.cheyenne_phone.iOS]
+requires = ["toga-iOS==0.6.0"]
+min_os_version = "17.0"

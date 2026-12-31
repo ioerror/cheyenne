@@ -1287,6 +1287,20 @@ Extending it:
 
 ## Development
 
+### Phone prototype
+
+Run the build from a Git checkout. Use `iOS` in place of `android` on a Mac
+with Xcode. Omit `--land` and its path for a grid without coastlines.
+
+```sh
+uv run --python 3.12 --group dev --group maps --with briefcase==0.4.8 poe phone android --land .cache/sitrep/ne_10m_land.zip
+```
+
+The app starts offline. Select **Live data** to allow provider requests.
+Open a region and select **Update region** to collect its reports.
+
+### Tests
+
 The tests use pytest. The unit and server tests need nothing beyond the tools; the browser tests
 drive the board in headless Chromium with Playwright and need a network connection for map tiles
 and orbital elements.
