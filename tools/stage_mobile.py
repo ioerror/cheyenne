@@ -26,7 +26,7 @@ def destination(path):
     folder = path.parent.as_posix()
     if path.name.startswith('.'):
         return None
-    if folder == 'mobile' and path.name in LAUNCHER | {'_android.py', '_ios.py'}:
+    if folder == 'mobile' and path.name in LAUNCHER | {'_android.py', '_ios.py', '_renderer.py'}:
         return Path(path.name)
     if path.suffix == '.py' and (folder == 'sitrep' or folder == '.' and path.stem in MODULES
                                  or folder == 'tools' and path.stem in TOOLS):

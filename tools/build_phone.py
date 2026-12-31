@@ -15,7 +15,8 @@ from tools import mobile_maps, stage_mobile
 def protect_android(project):
     gradle = (project / 'app/build.gradle').read_text(encoding='utf-8')
     required = ('androidx.webkit:webkit:', 'androidx.activity:activity:', 'com.google.android.material:material:',
-                'staticProxy("toga_android.widgets.internal.webview")', 'extractPackages("cheyenne_phone")')
+                'staticProxy("toga_android.widgets.internal.webview")', 'staticProxy("cheyenne_phone._renderer")',
+                'extractPackages("cheyenne_phone")')
     if not all(item in gradle for item in required):
         raise ValueError('Create a new Android project with WebView support.')
     manifest = project / 'app/src/main/AndroidManifest.xml'

@@ -162,3 +162,33 @@ def test_old_window_cannot_stop_a_new_window(monkeypatch):
     assert second.navigate(None, site.origin + '/')
     asyncio.run(second.on_exit())
     site.stop.assert_called_once_with()
+
+
+def test_retry_opens_a_new_flat_map(monkeypatch):
+    import sys
+    from unittest.mock import Mock
+
+    async def accept(*args):
+        return None
+
+    site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test', stop=Mock())
+    toga = SimpleNamespace(App=type('App', (), {}), Label=str, Button=lambda text, on_press: on_press,
+                           WebView=lambda **kwargs: SimpleNamespace(_impl=SimpleNamespace(native=object())))
+    monkeypatch.setitem(sys.modules, 'toga', toga)
+    monkeypatch.setitem(sys.modules, 'toga.platform', SimpleNamespace(current_platform='android'))
+    monkeypatch.setattr(app, 'import_module', lambda *_: SimpleNamespace(authenticate=accept))
+    monkeypatch.setattr(app, '_site', site)
+    phone = app.main()
+    toga.App.app = phone
+    phone.paths = SimpleNamespace(data='data', cache='cache')
+    phone.main_window = SimpleNamespace()
+    asyncio.run(phone.on_running())
+    first = phone.main_window.content
+    assert first.url == site.origin + '/'
+    phone.recover(first._impl.native)
+    asyncio.run(phone.main_window.content(None))
+    retry = phone.main_window.content
+    assert retry is not first and retry.url == site.origin + '/dynamic/world/?simple'
+    phone.recover(first._impl.native)
+    assert phone.main_window.content is retry
+    asyncio.run(phone.on_exit())

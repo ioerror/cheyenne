@@ -1,6 +1,15 @@
 import asyncio
 
 
+def watch(view, recover):
+    from android.os import Build
+
+    if Build.VERSION.SDK_INT >= 26:
+        from ._renderer import BoardClient
+        impl = view._impl
+        impl.native.setWebViewClient(BoardClient(impl.client, recover))
+
+
 async def authenticate(view, origin, cookie):
     from android.webkit import CookieManager, ValueCallback
     from java import dynamic_proxy

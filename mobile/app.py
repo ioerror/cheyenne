@@ -46,9 +46,9 @@ def permitted(origin, url):
     return url.startswith(origin + '/') and '\\' not in url and not any(ord(c) < 32 for c in url)
 
 
-async def open_board(view, site, authenticate):
+async def open_board(view, site, authenticate, flat=False):
     await asyncio.wait_for(authenticate(view, site.origin, site.cookie), timeout=10)
-    view.url = site.origin + '/'
+    view.url = site.origin + ('/dynamic/world/?simple' if flat else '/')
 
 
 def main():
@@ -64,13 +64,26 @@ def main():
             self.main_window.show()
 
         async def on_running(self):
+            await self.show_maps()
+
+        def recover(self, native):
+            if self is toga.App.app and self.main_window.content._impl.native == native:
+                self.main_window.content = toga.Button('Open the flat map', on_press=self.retry)
+
+        async def retry(self, widget):
+            self.main_window.content = toga.Label('Opening local maps...')
+            await self.show_maps(flat=True)
+
+        async def show_maps(self, flat=False):
             try:
                 platform = import_module('._' + current_platform.lower(), __package__)
                 self.site = await asyncio.to_thread(attach, self.paths.data, self.paths.cache)
                 if self is not toga.App.app:
                     return
                 view = toga.WebView(on_navigation_starting=self.navigate)
-                await open_board(view, self.site, platform.authenticate)
+                if hasattr(platform, 'watch'):
+                    platform.watch(view, self.recover)
+                await open_board(view, self.site, platform.authenticate, flat)
                 if self is toga.App.app:
                     self.main_window.content = view
             except Exception as error:
