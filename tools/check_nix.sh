@@ -15,7 +15,11 @@ build-users-group =' \
     -ec 'tar -xf -
          if [ -n "$EXPORT_VERSION" ]; then
              case "$EXPORT_VERSION" in *[!0-9.]*) exit 1 ;; esac
-             sed -i "s/^version = .*/version = \"$EXPORT_VERSION\"/" pyproject.toml
+             project=$(while IFS= read -r line; do
+                 case "$line" in "version = "*) line="version = \"$EXPORT_VERSION\"" ;; esac
+                 printf "%s\n" "$line"
+             done < pyproject.toml)
+             printf "%s\n" "$project" > pyproject.toml
          fi
          nix flake check --no-update-lock-file --no-build --all-systems
          apps=$(nix build --no-update-lock-file --no-link --print-out-paths . .#world .#publish .#podman)
