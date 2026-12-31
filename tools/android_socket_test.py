@@ -115,6 +115,7 @@ def launch():
 
 def test_board():
     with launch() as page:
+        page.evaluate("localStorage.setItem('test-restart','saved')")
         page.evaluate("document.querySelector('#guide-box .primary')?.click()")
         picture('board')
         assert page.evaluate("""fetch('/api/phone', {method:'POST', headers:{'Content-Type':'application/json'},
@@ -129,17 +130,19 @@ def test_board():
                    !!document.querySelector('#phone-network input:enabled:not(:checked)')""")
         picture('region')
         page.flights()
+        assert page.evaluate("localStorage.getItem('test-restart')") == 'saved'
         page.evaluate("document.getElementById('q').value='ABC123'; document.getElementById('add').click()")
         page.check('Watch dialog', "!!document.querySelector('#change[open] #writer button:not(#cancel)')")
         page.evaluate("document.querySelector('#writer button:not(#cancel)').click()")
         page.saved()
-        page.evaluate("localStorage.setItem('test-restart','saved')")
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+    sleep(2)
     adb('shell', 'am', 'force-stop', PACKAGE)
     assert not adb('shell', 'pidof', PACKAGE, check=False)
     with launch() as page:
-        assert page.evaluate("localStorage.getItem('test-restart')") == 'saved'
         page.flights()
         page.saved()
+        assert page.evaluate("localStorage.getItem('test-restart')") == 'saved'
         page.evaluate("document.getElementById('watches').scrollIntoView()")
         picture('restart')
         print('The browser and the local flight log kept the changes after restart.')
