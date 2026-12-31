@@ -4,6 +4,7 @@ import json
 import mimetypes
 from pathlib import Path
 import secrets
+from socketserver import TCPServer
 import threading
 
 import common
@@ -145,6 +146,10 @@ class PhoneHandler(world.Reader, board.Handler):
 
 
 class PhoneServer(world.Server):
+    def server_bind(self):
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
     def __init__(self, root, port=8642):
         super().__init__(('127.0.0.1', port), None, root, {}, flights=True)
         self.RequestHandlerClass = PhoneHandler

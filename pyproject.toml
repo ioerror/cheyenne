@@ -83,3 +83,7 @@ chaquopy.defaultConfig.extractPackages("cheyenne_phone")
 [tool.briefcase.app.cheyenne_phone.iOS]
 requires = ["toga-iOS==0.6.0"]
 min_os_version = "17.0"
+
+[tool.briefcase.app.cheyenne_phone.macOS]
+requires = ["toga-cocoa==0.6.0"]
+universal_build = false

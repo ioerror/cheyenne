@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from mobile import _ios, app
+from mobile import _apple, app
 from tools.build_phone import protect_ios
 
 
@@ -31,7 +31,7 @@ def test_ios_transport(tmp_path, name):
 
 
 @pytest.mark.parametrize('private', [True, False])
-def test_ios_session(monkeypatch, private):
+def test_apple_session(monkeypatch, private):
     site = SimpleNamespace(origin='http://127.0.0.1:8642', cookie='test')
     cookie = SimpleNamespace(isHTTPOnly=lambda: private)
 
@@ -50,9 +50,38 @@ def test_ios_session(monkeypatch, private):
         setCookie_completionHandler_=store)))
     view = SimpleNamespace(url=None, _impl=SimpleNamespace(native=SimpleNamespace(configuration=config)))
     if private:
-        asyncio.run(app.open_board(view, site, _ios.authenticate))
+        asyncio.run(app.open_board(view, site, _apple.authenticate))
         assert view.url == site.origin + '/'
     else:
         with pytest.raises(RuntimeError):
-            asyncio.run(app.open_board(view, site, _ios.authenticate))
+            asyncio.run(app.open_board(view, site, _apple.authenticate))
         assert view.url is None
+
+
+@pytest.mark.parametrize('update', [True, False])
+def test_macos_bundle(tmp_path, monkeypatch, update):
+    from tools import build_phone
+
+    project = tmp_path / 'build/cheyenne_phone/macos/app'
+    path = project / 'Cheyenne.app/Contents/Info.plist'
+    if update:
+        project.mkdir(parents=True)
+    calls = []
+
+    def run(command, cwd, check):
+        calls.append(command[3:])
+        if command[3] != 'build':
+            path.parent.mkdir(parents=True)
+            path.write_bytes(plistlib.dumps({'CFBundleName': 'Cheyenne'}))
+        else:
+            info = plistlib.loads(path.read_bytes())
+            assert info['CFBundleName'] == 'Cheyenne'
+            assert list(info['NSAppTransportSecurity']['NSExceptionDomains']) == ['127.0.0.1']
+
+    monkeypatch.setattr(build_phone, 'ROOT', tmp_path)
+    monkeypatch.setattr(build_phone.stage_mobile, 'stage', lambda: None)
+    monkeypatch.setattr(build_phone.subprocess, 'run', run)
+    monkeypatch.setattr(sys, 'argv', ['build_phone.py', 'macOS'])
+    build_phone.main()
+    assert calls == [['update', 'macOS', '-r', '--no-input'] if update else ['create', 'macOS', '--no-input'],
+                     ['build', 'macOS', '--no-input']]
