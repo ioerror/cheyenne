@@ -90,6 +90,7 @@ def test_compact_map_screen_sizes(site):
     with api.sync_playwright() as pw:
         browser = pw.chromium.launch()
         page = compact_page(browser, *site, '?simple', errors)
+        api.expect(page.locator('#world')).to_be_hidden()
         toggle = page.locator('#map-toggle')
         for width, height in ((320, 568), (844, 390), (390, 750)):
             page.set_viewport_size(dict(width=width, height=height))
@@ -193,3 +194,39 @@ def test_statistics_keep_old_positions_separate(site, suffix):
         api.expect(stats_switch).not_to_be_checked()
         assert not errors
         browser.close()
+
+
+@pytest.mark.browser
+def test_world_return(site, monkeypatch):
+    from functools import partial
+    from sitrep.publish import export
+
+    api = pytest.importorskip('playwright.sync_api')
+    directory, url = site
+    monkeypatch.setattr('test_sitrep_site.export', partial(export, world=True))
+    region = directory / 'xx'
+    now, report = saved_site(region)
+    report['region'].update(view_bbox=[-83, 22, -81.4, 23.9], name='A long region name')
+    (directory / 'index.html').write_text('World')
+    with api.sync_playwright() as pw, pw.chromium.launch() as browser:
+        errors = []
+        page = compact_page(browser, region, url + 'xx/', '?simple', errors, (now, report))
+        world = page.locator('#world')
+        for width in (390, 320, 366):
+            page.set_viewport_size(dict(width=width, height=670))
+            for label in ('World', 'Mundo'):
+                api.expect(world).to_have_text(label)
+                api.expect(world).to_be_in_viewport(ratio=1)
+                assert world.locator('span').bounding_box()['width'] > 24
+                assert world.bounding_box()['width'] >= 44
+                api.expect(page.locator('#map-toggle')).to_be_in_viewport(ratio=1)
+                assert page.locator('#region').bounding_box()['width'] >= 32
+                assert page.locator('#area').evaluate('el => el.scrollWidth <= el.clientWidth')
+                page.locator('#layers').tap()
+                page.locator('#lang').tap()
+                page.locator('#layers').tap()
+        page.locator('#map-toggle').tap()
+        api.expect(world).to_be_visible()
+        world.tap()
+        api.expect(page).to_have_url(url + '?simple')
+        assert not errors

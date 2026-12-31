@@ -17,6 +17,7 @@ const $ = id => document.getElementById(id);
 const colors = {...locationColors,news:'#70cafa', power:'#ffcf69', internet:'#69dfcb', hazards:'#ff8a64',
   advisory:'#d5b3ff', imagery:'#a4c4fa', aviation:'#a6e2fc', maritime:'#45dbca'};
 const root = new URL('./', location.href);
+if (!$('world').hidden && new URLSearchParams(location.search).has('simple')) $('world').href = '../?simple';
 const key = 'sitrep:' + root.pathname;
 function get(name) {
   try {return localStorage.getItem(key + name);} catch {return null;}
