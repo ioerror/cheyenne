@@ -88,3 +88,55 @@ def test_notices_without_boundaries(home, phone):
     phone.get_by_role('button', name='Layers', exact=True).tap()
     phone.locator('.destination').filter(has_text='Flight notices').tap()
     assert phone.locator('#open-region').get_attribute('href') == url + 'zz/?simple'
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize('status', [401, 403])
+def test_access_change_removes_history(home, phone, status):
+    _, url = home
+    phone.goto(url + '?simple')
+    phone.locator('#explore input').fill('zz')
+    phone.locator('#explore input').press('Enter')
+    phone.locator('#open-region').tap()
+    phone.wait_for_url(url + 'zz/?simple')
+    assert phone.evaluate('localStorage.length') == 1
+    phone.route('**/zz/data/latest.json', lambda route: route.fulfill(status=status))
+    phone.goto(url + '?simple')
+    phone.wait_for_function('localStorage.length === 0')
+    assert not phone.locator('.recent').count()
+
+
+@pytest.mark.browser
+def test_denial_hides_history_when_storage_is_read_only(home, phone):
+    _, url = home
+    phone.add_init_script('''
+        localStorage.setItem('cheyenne:visits:/', JSON.stringify([{id:'zz'}]));
+        Storage.prototype.removeItem = () => { window.removeAttempt = true; throw Error(); };
+    ''')
+    phone.route('**/zz/data/latest.json', lambda route: route.fulfill(status=403))
+    phone.goto(url + '?simple')
+    phone.wait_for_function('window.removeAttempt')
+    assert phone.evaluate('localStorage.length') == 1
+    assert not phone.locator('.recent').count()
+
+
+@pytest.mark.browser
+def test_recent_regions(home, phone):
+    _, url = home
+    phone.goto(url + '?simple')
+    phone.locator('#explore input').fill('zz')
+    phone.locator('.destination').tap()
+    assert not phone.evaluate('localStorage.length')
+    phone.locator('#open-region').tap()
+    phone.wait_for_url(url + 'zz/?simple')
+    phone.goto(url + '?simple')
+    phone.locator('.recent').wait_for()
+    assert phone.locator('.destination b').all_text_contents()[0] == 'West'
+    assert phone.locator('.destination').count() == 3
+    phone.get_by_role('button', name='Clear recent regions').tap()
+    assert not phone.evaluate('localStorage.length')
+    phone.add_init_script("Object.defineProperty(window,'localStorage',{get(){throw Error()}})")
+    phone.reload()
+    phone.locator('.destination').first.tap()
+    phone.locator('#open-region').tap()
+    phone.get_by_text('Regional report').wait_for()
