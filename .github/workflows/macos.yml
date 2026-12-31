@@ -29,3 +29,23 @@ jobs:
           path: Cheyenne.zip
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the Electron app in a temporary worktree
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/mac-test" HEAD
+          cd "$RUNNER_TEMP/mac-test/desktop"
+          python -m venv .venv-build
+          .venv-build/bin/python -m pip install -r requirements-build.txt
+          npm ci
+          npm test
+          npm run pack
+      - name: Compare both apps with the same offline board
+        run: python tools/benchmark_macos.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-comparison
+          path: comparison.json
+          if-no-files-found: error
+          retention-days: 14
