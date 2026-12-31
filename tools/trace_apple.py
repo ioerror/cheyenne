@@ -108,8 +108,7 @@ def main(platform):
             print(kind, runtime)
             device = str(UUID(ios.simctl('create', 'Cheyenne trace', kind, runtime))).upper()
             cmd.extend(['--simulator', device])
-            ios.simctl('boot', device)
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, timeout=360)
         if device:
             bundle = plistlib.loads((ios.APP / 'Info.plist').read_bytes())['CFBundleIdentifier']
             ios.simctl('bootstatus', device, '-b')

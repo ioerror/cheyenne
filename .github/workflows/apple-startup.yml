@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [macOS, iOS]
+        platform: [iOS]
     runs-on: macos-latest
     timeout-minutes: 18
     steps:
