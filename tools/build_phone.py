@@ -1,0 +1,62 @@
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+
+from tools import mobile_maps, stage_mobile
+
+
+def protect_android(project):
+    gradle = (project / 'app/build.gradle').read_text(encoding='utf-8')
+    required = ('androidx.webkit:webkit:', 'androidx.activity:activity:', 'com.google.android.material:material:',
+                'staticProxy("toga_android.widgets.internal.webview")', 'extractPackages("cheyenne_phone")')
+    if not all(item in gradle for item in required):
+        raise ValueError('Create a new Android project with WebView support.')
+    manifest = project / 'app/src/main/AndroidManifest.xml'
+    activity = manifest.parent / 'java/org/beeware/android/MainActivity.java'
+    source = activity.read_text(encoding='utf-8')
+    for key in ('ENVIRON', 'ARGV'):
+        source = source.replace(f'getIntent().getStringExtra("org.beeware.{key}")', 'null')
+    if 'getStringExtra(' in source:
+        raise ValueError('Check the Android launcher arguments.')
+    activity.write_text(source, encoding='utf-8')
+    text = manifest.read_text(encoding='utf-8')
+    if text.count('android:allowBackup="true"') == 1:
+        text = text.replace('android:allowBackup="true"', 'android:allowBackup="false"')
+    if text.count('android:allowBackup="false"') != 1 or 'android:allowBackup="true"' in text:
+        raise ValueError('Check the Android backup policy.')
+    manifest.write_text(text, encoding='utf-8')
+    policy = manifest.parent / 'res/xml/network_security_config.xml'
+    policy.write_text("""<network-security-config>
+    <base-config cleartextTrafficPermitted="false"/>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
+""", encoding='ascii')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Build the Cheyenne phone app.')
+    parser.add_argument('platform', choices=['android'])
+    parser.add_argument('--land', type=Path)
+    args = parser.parse_args()
+    stage_mobile.stage()
+    if args.land:
+        mobile_maps.build(args.land)
+    os.environ.setdefault('SOURCE_DATE_EPOCH', '315532800')
+    project = ROOT / 'build/cheyenne_phone/android/gradle'
+    cmd = 'update' if project.exists() else 'create'
+    options = ['-r'] if cmd == 'update' else []
+    subprocess.run([sys.executable, '-m', 'briefcase', cmd, args.platform, *options], cwd=ROOT, check=True)
+    protect_android(project)
+    subprocess.run([sys.executable, '-m', 'briefcase', 'build', args.platform], cwd=ROOT, check=True)
+
+
+if __name__ == '__main__':
+    main()

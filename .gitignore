@@ -32,4 +32,5 @@ desktop/.venv-build/
 /result-*
 
 /build/
+/.briefcase/
 /logs/
