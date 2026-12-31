@@ -2,11 +2,23 @@ from pathlib import Path
 from threading import Lock
 
 import common
+from sitrep.collector import write_file
+from sitrep.products import _read
 from sitrep.regions import identifier, map_path
 from tools import collect_regions, prepare_world, run_world
 
 
 _lock = Lock()
+
+
+def _map(slug):
+    path = map_path(slug)
+    if path.is_symlink() or path.parent.resolve() != Path(common.CACHE).resolve() / 'sitrep/maps':
+        raise ValueError('Remove links from the map cache.')
+    bundled = run_world.ROOT / 'maps' / path.name
+    if not path.exists() and bundled.is_file():
+        write_file(path, _read(bundled, 16 * 1024 * 1024))
+    return path if path.is_file() else None
 
 
 def _world(folder):
@@ -23,9 +35,9 @@ def prepare(folder):
     with _lock:
         world = _world(folder)
         for _, region in run_world.profiles(world.parent / 'profiles'):
+            _map(region['id'])
             run_world.export(region, world)
-        land = map_path('world')
-        prepare_world.build(world, land if land.is_file() else None)
+        prepare_world.build(world, _map('world'))
         return world
 
 
@@ -39,5 +51,6 @@ def refresh(folder, slug):
             raise ValueError('Select a region on the map.')
         data = world.parent / 'data/sitrep'
         collect_regions.update(data, region, collect_regions.schedule(data), None)
+        _map(region['id'])
         run_world.export(region, world)
         return world
