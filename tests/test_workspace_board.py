@@ -65,6 +65,7 @@ def test_board_keeps_the_region_and_focus(workspace):
     assert not page.locator('#tab-intel').is_visible()
     page.click('#mnav [data-analysis]')
     assert 'Example' in page.text_content('#analysis')
+    assert 'null' not in page.text_content('#analysis').lower()
     page.keyboard.press('Escape')
     assert not page.is_visible('#analysis')
     assert page.evaluate("document.activeElement.matches('#mnav [data-analysis]')")

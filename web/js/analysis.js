@@ -42,7 +42,7 @@ function imagery(action) {
 
 function sceneTools(action) {
   const scenes = S.results.filter(r => r.kind === 'scene').sort((a, b) => b.time - a.time);
-  if (!scenes.length) return null;
+  if (!scenes.length) return '';
   const pick = chooser('Scene', scenes.map(r => [r.id, stamp(r.time) + ' ' + r.platform]), S.selected);
   const show = section => revealSection(S.active, section, 'acquired');
   return group('Images (' + scenes.length + ')', pick,
