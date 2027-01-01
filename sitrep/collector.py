@@ -11,6 +11,7 @@ from pathlib import Path
 
 from common import CACHE, SSL_CTX, USER_AGENT, log
 from .regions import https, identifier
+from .registry import endpoint, register
 from .store import TRANSPORT, check, current_reports, digest, failure, ingest
 
 
@@ -18,9 +19,16 @@ def adapters(region):
     from . import feeds, layers
     pairs = [(source, module.collect) for module in (feeds, layers)
              for source in module.sources(region)]
-    if len({identifier(s['id']) for s, _ in pairs}) != len(pairs):
-        raise ValueError('Use a different identifier for each source.')
-    return pairs
+    if region.get('power_history') is True:
+        from . import electricity
+        if region['country'] != 'CU' or 'power' not in region['layers']:
+            raise ValueError('Select the power layer for Cuba.')
+        url = 'https://elalambique.net/datos/'
+        source = dict(id='une', name='El Alambique / UNE', category='power', interval=1800, url=url,
+                      license='CC BY 4.0', attribution='El Alambique. Data in brief.',
+                      _csv=url + 'apagones-une.csv', _power_history=True)
+        pairs.append((source, electricity.collect))
+    return register(pairs)
 
 
 def write_file(path, data):
@@ -43,7 +51,7 @@ class SecureRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not self.allow:
             return None
-        https(newurl)
+        endpoint(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 

@@ -194,7 +194,7 @@ export function timelapseSection(con, aoi, scenes, rerender) {
   progEl = h('i');
   noteEl = h('div', { class: 'note' + (tl.job ? ' amber' : '') }, tl.note);
   const busy = !!tl.job;
-  return h('div', { class: 'sect' },
+  return h('div', { class: 'sect', id: 'sect-lapse' },
     h('h3', null, 'TIME-LAPSE', h('span', null, `${scenes.length} SCENES IN WINDOW`)),
     h('div', { class: 'ctl' },
       aoi.type === 'point' ? h('span', { class: 'k' }, 'RADIUS') : null,

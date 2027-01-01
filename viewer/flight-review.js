@@ -58,7 +58,7 @@ function identity(data) {
 }
 
 function wind(data) {
-  output.append(element('p',data.reason),element('p','Model winds give context. They cannot establish why a route changed.'));
+  output.append(element('p',data.reason));
   if (data.queued) output.append(element('p','Wind data requested. Select Wind again in a few minutes.'));
   for (const [key,label] of [['actual','Recent route'],['reference','Earlier route']]) {
     const rows = data[key];
@@ -111,7 +111,7 @@ function paired(data) {
 
 function approaches(data) {
   const message = {possible:'Possible go-around',inconclusive:'Insufficient continuous altitude data',none:'No matching approach pattern'};
-  output.append(element('p',message[data.status]),element('p','The track alone cannot establish a landing attempt.'));
+  output.append(element('p',message[data.status]));
   for (const entry of data.events) {
     const item = section(entry.source + ' / ' + message[entry.status] + ' / ' + utc(entry.start) + ' to ' + utc(entry.end),entry.low_ft + ' ft low / ' + entry.peak_ft + ' ft peak');
     const details = element('details','');

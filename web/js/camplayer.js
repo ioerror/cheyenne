@@ -1,3 +1,4 @@
+import { apiPath } from './workspace.js';
 // Plays one open camera: a live HLS stream, a looping video clip or a refreshing still.
 // Shared by the floating viewer on the board (ground.js) and the full-page viewer (cam.html).
 // Media comes straight from each operator; none of it passes through the local server.
@@ -26,7 +27,7 @@ function loadHls() {
 }
 
 export async function getCam(id) {
-  const r = await fetch(`/api/cams/cam?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+  const r = await fetch(apiPath(`/api/cams/cam?id=${encodeURIComponent(id)}`), { cache: 'no-store' });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;

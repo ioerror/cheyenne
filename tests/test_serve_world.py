@@ -123,6 +123,36 @@ def test_require_reader_before_any_content(reader):
     assert request(web.FLIGHTS + 'data.json?op=list', headers=headers)[0] == 404
 
 
+def test_serve_only_enabled_catalog(reader):
+    site, users, request, _ = reader
+    url = web.WORLD + 'world-assets/active.txt'
+    headers = auth('reader', users['reader'])
+    (site.root / 'world-assets/active.txt').write_bytes(b'[]')
+    assert request(url, headers=headers)[:2] == (404, b'')
+    index = site.root / 'index.html'
+    index.write_bytes(b'<main id="map" data-active-orbits data-borders></main>')
+    assert request(url)[:2] == (401, b'')
+    assert request(url, headers=headers)[:2] == (200, b'[]')
+    index.write_bytes(b'<main id="map">data-active-orbits</main>')
+    assert request(url, headers=headers)[:2] == (404, b'')
+
+
+def test_satellite_record_access(reader):
+    from sitrep.store import digest
+
+    site, users, request, _ = reader
+    url = web.WORLD + 'world-assets/records.json'
+    headers = auth('reader', users['reader'])
+    records = site.root / 'world-assets/records.json'
+    records.write_bytes(b'[]')
+    assert request(url, headers=headers)[:2] == (404, b'')
+    (site.root / 'index.html').write_text(f'<main id="map" data-orbit-records="{digest(b"[]")}"></main>')
+    assert request(url)[:2] == (401, b'')
+    assert request(url, headers=headers)[:2] == (200, b'[]')
+    records.write_bytes(b'private')
+    assert request(url, headers=headers)[:2] == (404, b'')
+
+
 def test_reject_unpublished_files_and_links(reader):
     site, users, request, _ = reader
     root = site.root
@@ -193,6 +223,7 @@ def test_flight_log_on_a_phone(reader):
         page.goto(origin + web.WORLD)
         page.get_by_text('Flight log').tap()
         api.expect(page.locator('#reports summary')).to_contain_text('ABC123')
+        api.expect(page.locator('main > p:not([id]), #flight-review > p:not([id])')).to_have_count(0)
         page.locator('#q').fill('ABC123')
         page.locator('#preview').tap()
         api.expect(page.locator('#analysis')).to_contain_text('insufficient')
@@ -208,7 +239,8 @@ def test_flight_log_on_a_phone(reader):
         page.locator('#q').fill('C-ABCD')
         with page.expect_download() as download:
             page.locator('#case').tap()
-        assert json.loads(download.value.path().read_bytes())['evidence']['record_count'] == 1
+        evidence = json.loads(download.value.path().read_bytes())['evidence']
+        assert evidence['record_count'] == 1 and evidence['partial'] and 'note' not in evidence
         page.locator('#flight-review summary').tap()
         page.get_by_role('button', name='Identity', exact=True).tap()
         api.expect(page.locator('#review-results')).to_contain_text('C-ABCD')
@@ -216,6 +248,7 @@ def test_flight_log_on_a_phone(reader):
             page.get_by_role('button', name='Records JSON', exact=True).tap()
         saved = json.loads(download.value.path().read_bytes())
         assert saved['record_count'] == 1 and saved['format'] == 'cheyenne-flight-records-1'
+        assert saved['partial'] and 'note' not in saved
         assert not errors
         browser.close()
 

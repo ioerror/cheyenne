@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import zipfile
 
@@ -33,6 +34,7 @@ def test_world(tmp_path, monkeypatch):
     assert page.count('<script') == 1 and 'Sample event' not in page
     assert 'data-lon="-79.5" data-lat="22"' in page
     assert 'world-assets/world.js' in page and 'world-assets/board.css' in page
+    assert 'data-active-orbits' not in page and not (tmp_path / 'world-assets/active.txt').exists()
     assets = tmp_path / 'world-assets'
     assert json.loads((assets / 'land.geojson').read_bytes())['type'] == 'MultiPolygon'
     for name in ('globe.js', 'basemap.js', 'util.js', 'state.js'):
@@ -45,6 +47,86 @@ def test_world(tmp_path, monkeypatch):
     (tmp_path / 'jm/data/latest.json').unlink()
     prepare_world.main()
     assert './jm/' not in (tmp_path / 'index.html').read_text()
+
+
+def test_orbit_picks(tmp_path):
+    source = tmp_path / 'picks.json'
+    site = tmp_path / 'site'
+    site.mkdir()
+    source.write_text(json.dumps(dict(label='A & B', ids=[100123, 123])))
+    assert prepare_world.orbit_group(source, site) == 'data-orbit-label="A &amp; B" data-orbit-picks="123,100123"'
+    for bad in [None, dict(label='<script>', ids=[5]), dict(label='A', ids=[1], key='test')]+[
+            dict(label='Test', ids=ids) for ids in [[], [False], [0], [1, 1], ['1'], [340000], list(range(1, 66))]]:
+        source.write_text(json.dumps(bad))
+        with pytest.raises(ValueError):
+            prepare_world.orbit_group(source, site)
+
+
+def sample_gcat(folder):
+    folder.mkdir()
+    stamp = '# Updated 2026 Dec 31 2000:00\n'
+    (folder / 'orgs.tsv').write_text('#Code\tShortName\tShortEName\n' + stamp +
+                                     'XX\tEast\t-\nORG\tTest\tA & B\n')
+    (folder / 'active.tsv').write_text('#JCAT\tPiece\tOwner\tOwnState\tClass\n' + stamp +
+                                       'S99999\t2026-001A\tORG\tXX\tBD\n'
+                                       'S99998\t2026-002B\tORG\tXX\tB\n'
+                                       'S100001\t2026-001A\tORG\tXX\tC\n'
+                                       'A100002\t2026-001A\tORG\tXX\tD\n')
+    return folder
+
+
+def test_orbit_states(tmp_path):
+    gcat = sample_gcat(tmp_path / 'gcat')
+    site = tmp_path / 'world'
+    result = prepare_world.orbit_states(gcat, site)
+    assert result['date'] == '2026-12-31'
+    assert result['groups'] == [['East', 'A & B', 'B', ['9999826002B']],
+                                ['East', 'A & B', 'BD', ['9999926001A']],
+                                ['East', 'A & B', 'C', ['A000126001A']]]
+    with pytest.raises(ValueError):
+        prepare_world.orbit_states(gcat, tmp_path)
+    source = gcat / 'active.tsv'
+    source.write_text(source.read_text() + 'S99999\t2026-001B\tORG\tXX\tB\n')
+    with pytest.raises(ValueError):
+        prepare_world.orbit_states(gcat, site)
+    source.write_text('invalid\n')
+    with pytest.raises(ValueError):
+        prepare_world.orbit_states(gcat, site)
+
+
+def test_active_orbits(tmp_path, monkeypatch):
+    from test_sitrep_omm import SAMPLE, table
+    from test_sitrep_orbits import FIRST, SECOND
+
+    world = tmp_path / 'world'
+    publish(world / 'xx')
+    source = tmp_path / 'active.csv'
+    source.write_bytes(table(SAMPLE, dict(SAMPLE, NORAD_CAT_ID='100001')))
+    os.utime(source, (1700000000, 1700000000))
+    monkeypatch.setattr(prepare_world, 'coastline', lambda path: dict(type='MultiPolygon', coordinates=[]))
+    monkeypatch.setattr(sys, 'argv', ['prepare_world.py', '--output', str(world), '--land', 'land.zip',
+                                     '--active-orbits', str(source)])
+    prepare_world.main()
+    assert 'data-active-orbits' in (world / 'index.html').read_text()
+    catalog = world / 'world-assets/active.txt'
+    first, second = json.loads(catalog.read_bytes())
+    assert first == dict(name='Test satellite', norad='99999', epoch=1775822400, l1=FIRST, l2=SECOND,
+                         catalog='active', fetched=1700000000)
+    assert second['norad'] == 'A0001'
+    saved = catalog.read_bytes()
+    for data in (table(), table(SAMPLE, SAMPLE), table(dict(SAMPLE, NORAD_CAT_ID='0')), b'bad'):
+        source.write_bytes(data)
+        with pytest.raises(ValueError):
+            prepare_world.build(world, None, active_orbits=source)
+    source.write_bytes(table(SAMPLE))
+    link = tmp_path / 'link.csv'
+    link.symlink_to(source)
+    embedded = world / 'source.csv'
+    embedded.write_bytes(source.read_bytes())
+    for path in (link, embedded):
+        with pytest.raises(ValueError):
+            prepare_world.build(world, None, active_orbits=path)
+    assert catalog.read_bytes() == saved
 
 
 def test_keep_world_outside_cache(tmp_path, monkeypatch):
@@ -156,7 +238,7 @@ def test_board(tmp_path, monkeypatch):
             page.route('**/*', serve)
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.set_default_timeout(12000)
-            page.goto('https://127.0.0.1/world/' + suffix)
+            page.goto('https://127.0.0.1/world/' + suffix + '#full')
             planes = page.locator('.vehicle[data-category=aviation]')
             planes.wait_for()
             page.locator(selector).wait_for()
@@ -199,7 +281,7 @@ def test_board(tmp_path, monkeypatch):
             ships.tap()
             assert not page.locator('.vehicle').count()
             page.locator('.region-pin').tap()
-            page.wait_for_url('**/world/xx/')
+            page.wait_for_url('**/world/xx/' + suffix)
             page.close()
         browser.close()
     assert not errors

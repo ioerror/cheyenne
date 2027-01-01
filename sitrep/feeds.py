@@ -12,6 +12,8 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 from . import routing
+from .indicators import Observations
+from .store import digest
 from .regions import in_region
 
 
@@ -51,15 +53,20 @@ def sources(region):
         url = _link(feed["url"])
         if not url:
             raise ValueError("Use a public HTTPS feed URL.")
-        home = _link(feed.get("home")) or urljoin(url, "/")
-        add(feed["id"], feed["name"], "news", home, 300, "Publisher rights apply.",
+        home = _link(feed["home"]) if "home" in feed else urljoin(url, "/")
+        if not home:
+            raise ValueError("Check the publisher link.")
+        add(feed["id"], feed["name"], "news", home, 300, feed.get("license", "Publisher rights apply."),
+            attribution=feed.get("attribution", feed["name"]),
             _feed=url, _language=feed.get("language", "en"))
     add("ioda", "IODA / Georgia Tech", "internet",
         "https://ioda.inetintel.cc.gatech.edu/country/" + country, 600,
-        "Georgia Tech Research Corporation. Derived comparison only.")
+        "Georgia Tech Research Corporation. Derived comparison only.",
+        _step=600, _metrics={"reachability_change": "Internet reachability vs. the previous 24 hours"})
     if region.get("bgp") is True:
         add("ripestat", "RIPEstat / RIPE NCC", "internet", routing.DOCS, 900,
             "Source: RIPE NCC. RIPEstat country resource statistics.",
+            _step=1800, _metrics=dict(zip(routing.FIELDS, routing.LABELS)),
             coverage="BGP routing counts from RIPE RIS. The observation time can lag behind the source check.")
     if os.environ.get("CLOUDFLARE_RADAR_TOKEN"):
         add("cloudflare", "Cloudflare Radar", "internet",
@@ -265,7 +272,9 @@ def collect(source, region, fetch, now):
     if "_feed" in source:
         return _feed_events(source, region, fetch(source["_feed"]), now)
     if source["id"] == "ioda":
-        return _ioda(region, fetch, now)
+        events = _ioda(region, fetch, now)
+        samples = [dict(row, id="ioda-" + digest(row["id"].encode())) for row in events]
+        return Observations(events, samples)
     if source["id"] == "ripestat":
         return routing.collect(region["country"], fetch, now)
     if source["id"] == "cloudflare":

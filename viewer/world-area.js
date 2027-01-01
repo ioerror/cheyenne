@@ -152,5 +152,12 @@ export function worldArea(host,regions,refresh) {
   document.addEventListener('keydown',e => {
     if (e.key === 'Escape' && !surface.hidden) select(false);
   });
-  return {center,clear,contains,draw,filter};
+  return {center,clear,contains,draw,filter,drawArea:() => select(true),bounds:() => bounds,
+    restore(value) {
+      clear();
+      if (value) {
+        bounds = value;
+        select(false);
+      }
+    }};
 }

@@ -1,28 +1,33 @@
 import argparse
+from datetime import date
 import hashlib
+from html import escape, unescape
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sitrep import publish
+from sitrep import orbits, publish
 from sitrep.products import _read
 from sitrep.regions import identifier
-from sitrep.store import digest, public_url
+from sitrep.store import digest, encode, public_url
 from tools import prepare_world
 
 
 SSH = 'ssh -T -oBatchMode=yes -oStrictHostKeyChecking=yes -oForwardAgent=no -oClearAllForwardings=yes'
 IMAGE = r'(?:satellite\.jpg|product-[a-f0-9]{16}\.(?:jpg|png))'
 LAYERS = {
+    'orbit-records': {'records.json'},
+    'weather': {'weather.json'},
+    'infrastructure': {'infrastructure.json'},
     'infrared': {'clouds.png', 'clouds-flat.png', 'clouds.txt'},
     'satellite': {'earth.jpg'} | {f'earth-1-{x}-{y}.jpg' for x in (0, 1) for y in (0, 1)},
     'borders': {'borders.geojson'},
+    'active-orbits': {'active.txt'},
 }
 
 
@@ -37,6 +42,32 @@ def public_fields(row):
         if key in ('url', 'image') and isinstance(value, str) and value:
             public_url(value)
     return row
+
+
+def satellite_attributes(tag):
+    picks = re.search(rb' data-orbit-label="([^"]+)" data-orbit-picks="([0-9,]+)"', tag)
+    if picks:
+        group = dict(label=unescape(picks[1].decode('ascii')), ids=[int(n) for n in picks[2].split(b',')])
+        yield prepare_world.group_attributes(group)
+    data = re.search(rb' data-orbit-states="([^"]+)"', tag)
+    if data:
+        check(len(data[1]) <= 8 * 1024 * 1024)
+        states = json.loads(unescape(data[1].decode('ascii')))
+        check(isinstance(states, dict) and set(states) == {'date', 'groups'})
+        check(isinstance(states['date'], str) and date.fromisoformat(states['date']).isoformat() == states['date'])
+        check(isinstance(states['groups'], list) and 1 <= len(states['groups']) <= 25000)
+        seen = set()
+        for group in states['groups']:
+            check(isinstance(group, list) and len(group) == 4)
+            state, owner, sector, ids = group
+            check(all(isinstance(v, str) and v.isprintable() and 1 <= len(v) <= 80 for v in (state, owner)))
+            check(isinstance(sector, str) and re.fullmatch(r'[ABCD]{1,2}|-', sector))
+            check(isinstance(ids, list) and ids)
+            for key in ids:
+                check(isinstance(key, str) and re.fullmatch(r'[0-9A-HJ-NP-Z][0-9]{9}[A-Z]{1,3}', key))
+                check(key[:5] not in seen and len(seen) < 25000)
+                seen.add(key[:5])
+        yield f'data-orbit-states="{escape(encode(states))}"'
 
 
 def stage(source, target):
@@ -74,6 +105,25 @@ def stage(source, target):
     check('infrared' not in flags or 'satellite' in flags)
     for flag in flags:
         for name in LAYERS[flag]:
+            if flag in ('weather', 'infrastructure'):
+                raw = _read(world / name, 5 * 1024 * 1024)
+                check(f'data-{flag}="{digest(raw)}"'.encode() in tag[0])
+                check(raw == prepare_world.atlas_data(flag, raw))
+                copy(world / name, raw)
+                continue
+            if name == 'records.json':
+                raw = _read(world / name, prepare_world.ACTIVE_BYTES)
+                check(f'data-orbit-records="{digest(raw)}"'.encode() in tag[0])
+                check(isinstance(json.loads(raw, object_hook=public_fields), list))
+                copy(world / name, raw)
+                continue
+            if name == 'active.txt':
+                raw = _read(world / name, prepare_world.ACTIVE_BYTES)
+                rows = json.loads(raw)
+                check(isinstance(rows, list) and rows and isinstance(rows[0], dict))
+                check(raw == prepare_world.active_catalog(map(orbits._read, rows), rows[0].get('fetched')))
+                copy(world / name, raw)
+                continue
             if name == 'borders.geojson':
                 borders = document(world / name)
                 check(borders['type'] == 'FeatureCollection' and isinstance(borders['features'], list)
@@ -146,12 +196,18 @@ def stage(source, target):
     entries = prepare_world.reports(target)
     check(entries)
     page = prepare_world.render(entries)
+    for attribute in satellite_attributes(tag[0]):
+        page = page.replace('id="map"', 'id="map" ' + attribute)
     for flag in flags:
-        page = page.replace('id="map"', 'id="map" data-' + flag)
+        filename = next(iter(LAYERS[flag]))
+        value = f'="{digest((target / "world-assets" / filename).read_bytes())}"' if filename.endswith('.json') else ''
+        page = page.replace('id="map"', 'id="map" data-' + flag + value)
     check(index == page.encode('ascii', errors='xmlcharrefreplace'))
 
 
 def sync(source, host, path):
+    import subprocess
+
     if not re.fullmatch(r'(?:[A-Za-z0-9_][A-Za-z0-9_-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*', host):
         raise ValueError('Use an SSH host or user@host.')
     if not re.fullmatch(r'/?[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*/?', path):
@@ -163,6 +219,8 @@ def sync(source, host, path):
 
 
 def main():
+    import subprocess
+
     parser = argparse.ArgumentParser(description='Send a static world map to an existing server over SSH.')
     parser.add_argument('--source', required=True, type=Path)
     parser.add_argument('--host', required=True)

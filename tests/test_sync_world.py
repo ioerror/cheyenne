@@ -39,6 +39,24 @@ def assert_refused(world, transfer):
     transfer.assert_not_called()
 
 
+def test_export_satellite_records(world, tmp_path, transfer):
+    from test_orbit_records import reports
+    from test_prepare_world import sample_gcat
+
+    picks = tmp_path / 'picks.json'
+    picks.write_text(json.dumps(dict(label='A & B', ids=[12345])))
+    prepare_world.build(world, None, orbit_records=reports(tmp_path), orbit_picks=picks,
+                        gcat=sample_gcat(tmp_path / 'gcat'))
+    name = 'world-assets/records.json'
+    sync_world.stage(world, tmp_path / 'staged')
+    assert (tmp_path / 'staged' / name).read_bytes() == (world / name).read_bytes()
+    (world / name).write_bytes(b'[{"private":"value"}]')
+    assert_refused(world, transfer)
+    prepare_world.build(world, None)
+    sync_world.stage(world, tmp_path / 'fresh')
+    assert not (tmp_path / 'fresh' / name).exists()
+
+
 def test_send_current_export(world, transfer, monkeypatch):
     old = world / 'xx/data/snapshots/0000000000000000.json'
     old.write_bytes(b'{}')
@@ -193,3 +211,23 @@ def test_send_only_listed_replay_frames(world, tmp_path):
     frame.write_bytes(b'{}')
     with pytest.raises(ValueError):
         sync_world.stage(world, tmp_path / 'changed')
+
+
+def test_send_only_valid_active_orbits(world, tmp_path, transfer):
+    from test_sitrep_omm import SAMPLE, table
+
+    source = tmp_path / 'active.csv'
+    source.write_bytes(table(SAMPLE))
+    prepare_world.build(world, None, active_orbits=source)
+    name = 'world-assets/active.txt'
+    catalog = world / name
+    sync_world.stage(world, tmp_path / 'checked')
+    assert (tmp_path / 'checked' / name).read_bytes() == catalog.read_bytes()
+    row, = json.loads(catalog.read_bytes())
+    for data in ([], [row, row], [dict(row, token='private')], [dict(row, norad='99998')],
+                 [dict(row, epoch=0)], [dict(row, l1='invalid')], [dict(row, fetched=True)]):
+        catalog.write_text(encode(data))
+        assert_refused(world, transfer)
+    prepare_world.build(world, None)
+    sync_world.stage(world, tmp_path / 'omitted')
+    assert catalog.exists() and not (tmp_path / 'omitted' / name).exists()

@@ -8,7 +8,7 @@ import zlib
 from pathlib import Path
 
 import common
-from . import flight_archive
+from . import flight_archive, vessel_archive
 from .collector import write_file
 from .regions import ROOT, identifier, map_path, point
 from .places import mark_references
@@ -44,7 +44,7 @@ def icon(size):
 
 
 def reader_assets():
-    names = ('perspective.js', 'trends.js', 'trends.css',
+    names = ('perspective.js', 'theme.js', 'quiet.js', 'dashboard.js', 'infrastructure.js', 'cases.js', 'vessels.js', 'weather.js', 'density.js', 'compare-map.js', 'coverage-grid.js', 'areas.js', 'changes.js', 'timeline.js', 'atlas.js', 'theme.css', 'trends.js', 'trends.css',
             'orbits.js', 'orbits.css',
             'products.js', 'products.css',
             'notebook.js', 'notebook.css',
@@ -147,6 +147,7 @@ def export(db, region, sources, output, now=None, *, world=False, land=None, pro
     attach(data, output.parent if world else output, flight_groups, flight_confirmations)
     if save_flights:
         flight_archive.record(flight_archive.directory(), db, region['id'], data, now, backfill=backfill)
+        vessel_archive.record(flight_archive.directory(), region['id'], data, now)
     if detections is not None:
         from .detections import load_detections
         data['detections'] = load_detections(detections, data['region']['bbox'], output)
@@ -198,7 +199,7 @@ def export(db, region, sources, output, now=None, *, world=False, land=None, pro
     install(output / 'index.html', page.encode())
     if latest.is_symlink():
         raise ValueError('Remove the link from the output directory.')
-    previous = json.loads(latest.read_bytes()) if latest.exists() else {}
+    previous = json.loads(latest.read_bytes() or b'{}') if latest.exists() else {}
     if previous.get('snapshot') != name or previous.get('assets') != base:
         install(latest, encode(dict(version=1, snapshot=name, generated=now, assets=base)).encode())
     for path in (output / 'data/snapshots').glob('????????????????.json'):

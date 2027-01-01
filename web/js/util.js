@@ -231,6 +231,9 @@ export function toast(msg, isErr = false, ms = 3200) {
 }
 
 export async function getJSON(url, opts) {
+  if (globalThis.document?.documentElement?.hasAttribute('data-hosted')) {
+    url = (await import('./workspace.js')).apiPath(url);
+  }
   const r = await fetch(url, opts);
   let body = null;
   try { body = await r.json(); } catch { /* non-JSON error body */ }

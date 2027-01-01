@@ -22,6 +22,7 @@
 .fir-label small{font:500 10px/1.3 var(--mono);color:#e4edf4}
 .fir-label[data-state=ban]{border:1.5px solid #ff786f;background:#351923f5;color:#ffaca6}
 .fir-label[data-state=ban]:before{background:linear-gradient(-45deg,transparent 42%,currentColor 43% 57%,transparent 58%)}
+.fir-label:is([data-state=expired],[data-state=withdrawn],[data-state=cancelled],[data-state=replaced]){border-style:dashed;color:#b1ccdf}
 .fir-label[data-state=scheduled]{color:#cebcff;border-color:#c1abff}
 .fir-label:hover,.fir-label:focus-visible{background:#203445}
 body.inspecting .fir-label,#workspace.placing-mark .fir-label{display:none}

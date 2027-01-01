@@ -2,6 +2,7 @@
 // post is about and classifies it; this module plots the last 24 hours, lists them in the Intel
 // tab and raises an alert when a new located report arrives.
 
+import { hosted } from './workspace.js';
 import { emit, clock } from './state.js';
 import { every, stop } from './schedule.js';
 import { map, setData } from './globe.js';
@@ -16,7 +17,7 @@ const POLL_MS = 15000;
 const ALERT_MS = 120000;                       // how long a new report pulses on the globe
 const FEED_ROWS = 250;
 const RING_KM = { district: 12, region: 45 };  // drawn uncertainty by how precisely a report is placed
-const PREC = { exact: 'EXACT', site: 'SITE', settlement: 'SETTLEMENT', district: 'DISTRICT', region: 'REGION', country: 'COUNTRY' };
+const PREC = { point: 'POINT', area: 'AREA', mention: 'PLACE MENTIONED', exact: 'EXACT', site: 'SITE', settlement: 'SETTLEMENT', district: 'DISTRICT', region: 'REGION', country: 'COUNTRY' };
 const HOT = ['strike', 'drone', 'shelling', 'explosion', 'fire', 'infrastructure', 'air_defence'];
 
 const RED = '#ff453a', ORANGE = '#ff9f0a', YELLOW = '#ffd60a', SKY = '#64d2ff', PINK = '#ff6fae', VIOLET = '#b79bff', GREEN = '#7cf29a', PALE = '#e2fff7', LIME = '#c6ff5c';
@@ -201,6 +202,12 @@ function merge(res) {
   intel.seq = res.seq;
   const fresh = [];
   for (const p of res.posts) {
+    if (hosted) {
+      p.sum = p.summary || p.title || p.text || '';
+      p.x = p.text || p.sum;
+      p.st = 'done';
+      p.places = (p.places || []).filter(pl => Number.isFinite(pl.lon) && Number.isFinite(pl.lat));
+    }
     intel.posts.set(p.k, p);
     if (p.fresh && isPlaced(p)) {
       if (!first && !alerted.has(p.k)) fresh.push(p);
@@ -252,7 +259,7 @@ function switchOff() {
   pulses = [];
   setVisible(false);
   setLamp('intel', '');
-  $('#alerts').replaceChildren();
+  for (const card of document.querySelectorAll('#alerts .report')) card.remove();
   render();
   emit('intel');
 }
@@ -260,16 +267,20 @@ function switchOff() {
 export async function setIntel(on) {
   if (on === intel.on) return;
   try {
-    await command({ action: on ? 'enable' : 'disable' });
+    if (!hosted) await command({ action: on ? 'enable' : 'disable' });
     if (!on) return switchOff();
     intel.on = true;
     intel.loaded = false; intel.posts.clear(); intel.seq = 0;
     setVisible(true);
-    merge(await getJSON('/api/intel?since=0'));
+    const mine = ++request;
+    const reports = await getJSON('/api/intel?since=0');
+    if (!intel.on || mine !== request) return;
+    merge(reports);
     stop(timer);
     timer = every(POLL_MS, poll, { background: true });            // alerts arrive in a background tab too
     emit('intel');
   } catch (e) {
+    if (hosted) switchOff();
     toast(`INTEL: ${e.message}`.toUpperCase(), true, 5000);
   }
 }
@@ -304,7 +315,7 @@ function raise(posts) {
   const box = $('#alerts');
   for (const p of shown.slice(0, 3)) {
     const def = CATS[catOf(p)];
-    const card = h('button', { class: 'alert', style: { '--c': def.color }, title: 'Show on the globe',
+    const card = h('button', { class: 'alert report', style: { '--c': def.color }, title: 'Show on the globe',
       onclick: () => { card.remove(); focusPost(p.k); } },
     h('img', { src: iconUrl[catOf(p)], alt: '' }),
     h('span', { class: 'a-head' }, `NEW REPORT  ${def.label}  ${mapped(p)[0].name}`),
@@ -359,16 +370,26 @@ export function describeSite(feature) {
 }
 
 function precisionTag(pl) {
+  if (!PREC[pl.prec]) return null;
   return h('span', { class: 'tag' + (pl.approx ? ' amber' : ''), title: pl.approx
     ? 'Not found in the gazetteer: position is the language model\'s estimate'
     : 'How precisely the report could be placed' }, pl.approx ? `${PREC[pl.prec]} (ESTIMATE)` : PREC[pl.prec]);
 }
 
+function reportUrl(p) {
+  if (!hosted) return `https://t.me/${p.ch}/${p.id}`;
+  try {
+    const url = new URL(p.url);
+    if (/^https?:$/.test(url.protocol) && !url.username && !url.password) return url.href;
+  } catch {}
+  return null;
+}
+
 function postDetail(p, place, back) {
   const def = CATS[catOf(p)], ch = channelOf(p.ch);
-  const link = `https://t.me/${p.ch}/${p.id}`;
+  const link = reportUrl(p);
   const original = h('div', { class: 'i-orig', dir: 'auto' }, p.len > p.x.length ? `${p.x}…` : p.x);
-  if (p.len > p.x.length) {
+  if (!hosted && p.len > p.x.length) {
     getJSON(`/api/intel/post?k=${encodeURIComponent(p.k)}`).then((r) => { original.textContent = r.text; }, () => {});
   }
   const pt = place ? [place.lon, place.lat] : null;
@@ -395,15 +416,16 @@ function postDetail(p, place, back) {
         place ? [h('dt', null, 'POSITION'), h('dd', { class: 'num' }, fmtPos(pt, 4))] : '',
         p.conf ? [h('dt', null, 'CONFIDENCE'), h('dd', null, `${p.conf} (MODEL'S OWN RATING)`)] : '',
         p.places.length > 1 ? [h('dt', null, 'ALSO NAMES'), h('dd', null, p.places.filter((x) => x !== place).map((x) => x.name).join('; '))] : ''),
-      p.thumb ? h('div', { class: 'i-media blurred', title: 'Media may be graphic. Click to reveal.', onclick: (e) => e.currentTarget.classList.remove('blurred') },
+      !hosted && p.thumb ? h('div', { class: 'i-media blurred', title: 'Media may be graphic. Click to reveal.', onclick: (e) => e.currentTarget.classList.remove('blurred') },
         h('img', { src: p.thumb, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' }), h('span', null, p.media === 'video' ? 'VIDEO FRAME: CLICK TO REVEAL' : 'IMAGE: CLICK TO REVEAL')) : '',
-      h('details', { open: !p.sum }, h('summary', null, 'ORIGINAL POST'), original,
+      !hosted && h('details', { open: !p.sum }, h('summary', null, 'ORIGINAL POST'), original,
         h('div', { class: 'links' }, h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, 'OPEN IN TELEGRAM'),
           h('a', { href: '#', title: 'Sends the post text to Google Translate', onclick: (e) => { e.preventDefault(); window.open(`https://translate.google.com/?sl=auto&tl=en&op=translate&text=${encodeURIComponent(original.textContent.slice(0, 4500))}`, '_blank', 'noopener'); } }, 'TRANSLATE (GOOGLE)'))),
-      h('div', { class: 'i-note' }, 'UNVERIFIED REPORT. PLACE AND CATEGORY WERE EXTRACTED AUTOMATICALLY.'),
+      !hosted && h('div', { class: 'i-note' }, 'UNVERIFIED REPORT. PLACE AND CATEGORY WERE EXTRACTED AUTOMATICALLY.'),
       firms),
     pt ? h('div', { class: 'btnrow' },
       h('button', { class: 'primary', title: 'Search imagery of this place with the selected fleet', onclick: () => { closePicker(); setTarget(pt); toast(`FOCUS DESIGNATED ${fmtPos(pt, 3)}`); } }, 'DESIGNATE FOCUS'),
+      h('button', { onclick: () => emit('analyze-event', { point: pt, time: p.t, name: place.name }) }, 'ANALYZE'),
       h('button', { title: 'Move the board clock to the time of the post', onclick: () => { closePicker(); clock.set(p.t); } }, 'CLOCK TO'),
       HOT.includes(catOf(p)) && place.prec !== 'region' ? h('button', { title: 'Look for NASA FIRMS thermal detections near this place', onclick: (e) => checkFirms(e.currentTarget) }, 'FIRMS') : '',
       h('button', { title: 'Make an image for social media: this report on the map as it is drawn now', onclick: () => shareCard(p, place) }, 'SHARE CARD')) : '',
@@ -415,9 +437,9 @@ function shareCard(p, place) {
   openAlertCard({
     label: def.label, color: def.color, iconUrl: iconUrl[catOf(p)],
     place: place.name.toUpperCase(), placeLine: placeLine(place).toUpperCase(),
-    precision: `${PREC[place.prec]}${place.approx ? ' (ESTIMATE)' : ''}`,
+    precision: `${PREC[place.prec] || ''}${place.approx ? ' (ESTIMATE)' : ''}`,
     pt: [place.lon, place.lat], t: p.t,
-    channel: ch ? `${ch.title} (@${p.ch})` : `@${p.ch}`, link: `https://t.me/${p.ch}/${p.id}`,
+    channel: hosted ? p.ch : ch ? `${ch.title} (@${p.ch})` : `@${p.ch}`, link: reportUrl(p) || '',
     summary: (p.sum || p.x || '').toUpperCase(), conf: p.conf ? `${p.conf} (MODEL'S OWN RATING)`.toUpperCase() : '',
   });
 }
@@ -486,6 +508,11 @@ function renderHead() {
   const placed = posts.filter(isPlaced).length;
   const money = (v) => `$${v.toFixed(2)}`;
   const notes = [];
+  if (hosted) {
+    $('#intel-head').replaceChildren(h('button', { class: 'wide', onclick: () => setIntel(!intel.on) },
+      intel.on ? 'HIDE REPORTS (' + posts.length + ')' : 'SHOW REPORTS'));
+    return;
+  }
   if (intel.on && intel.error) notes.push(h('div', { class: 'ov-note red' }, `SERVER UNREACHABLE: ${intel.error}`));
   else if (intel.on && st) {
     notes.push(h('div', { class: 'ov-note' }, `${intel.channels.filter((c) => !c.muted).length} CHANNELS  ${posts.length} POSTS / 24 H  ${placed} PLACED`));
@@ -563,12 +590,13 @@ function renderChannels() {
 function renderBody() {
   const body = $('#intel-body');
   const keep = body.scrollTop;
+  if (hosted && !intel.on) return body.replaceChildren();
   if (!intel.on) {
     body.replaceChildren(h('div', { class: 'note' }, 'Switch the monitor on to follow public Telegram channels. Posts from the last 24 hours are placed on the globe where they can be located, and new ones raise an alert.'),
       h('div', { class: 'btnrow' }, h('button', { class: 'wide', onclick: openGroups }, 'CHOOSE CHANNEL GROUPS')));
     return;
   }
-  if (intel.view === 'feed' && intel.loaded && !intel.channels.some((c) => !c.muted)) {
+  if (!hosted && intel.view === 'feed' && intel.loaded && !intel.channels.some((c) => !c.muted)) {
     body.replaceChildren(h('div', { class: 'note' }, 'No channels are being followed.'),
       h('div', { class: 'btnrow' }, h('button', { class: 'primary wide', onclick: openGroups }, 'CHOOSE CHANNEL GROUPS')));
     return;
@@ -577,10 +605,16 @@ function renderBody() {
   body.scrollTop = keep;
 }
 
+export function setReportAlerts(enabled) {
+  intel.alerts = enabled;
+  prefs.save();
+  render();
+}
+
 function render() {
   renderHead();
   renderBadge();
-  $('#intel-tabs').hidden = !intel.on;
+  $('#intel-tabs').hidden = hosted || !intel.on;
   $('#intel-tabs').replaceChildren(...[['feed', 'FEED'], ['channels', 'CHANNELS']].map(([v, label]) =>
     h('button', { class: intel.view === v ? 'on' : '', onclick: () => { intel.view = v; render(); } }, label)));
   // Typing in the channel form must not be wiped by the periodic refresh.
@@ -677,6 +711,7 @@ export async function openGroups() {
 }
 
 export function showTab(which) {
+  if (hosted && which === 'intel' && !intel.on) setIntel(true);
   for (const t of ['assets', 'intel', 'layers']) {
     $(`#tab-${t}`).classList.toggle('on', t === which);
     $(`#pane-${t}`).hidden = t !== which;
@@ -684,7 +719,7 @@ export function showTab(which) {
   if (which === 'intel') { intel.unseen = 0; renderBadge(); }
 }
 
-export async function initIntel() {
+export async function initIntel(offline = false) {
   prefs.load();
   addLayers();
   setVisible(false);
@@ -693,6 +728,7 @@ export async function initIntel() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#pane-intel').hidden) { intel.unseen = 0; renderBadge(); } });
   render();
   every(5 * 60000, () => { rebuild(); if (intel.view === 'feed') renderHead(); }, { when: () => intel.on });   // age the markers
+  if (offline) return;
   try {
     const res = await getJSON('/api/intel?peek=1&since=999999999');
     if (res.enabled) { await setIntel(true); showTab('intel'); }

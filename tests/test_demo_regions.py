@@ -5,8 +5,9 @@ from sitrep.rotation import searches
 
 
 @pytest.mark.parametrize('name', [
-    'area51', 'baltics', 'caracas', 'caribbean', 'cuba', 'curacao', 'erbil',
-    'greatlakes', 'gulf', 'israel', 'myanmar', 'redsea', 'sahel', 'sudan', 'taiwan', 'ukraine'
+    'amsterdam', 'area51', 'baltics', 'beijing', 'berlin', 'caracas', 'caribbean', 'cuba',
+    'curacao', 'dc', 'erbil', 'greatlakes', 'gulf', 'hamburg', 'israel', 'myanmar', 'nyc',
+    'redsea', 'sahel', 'seattle', 'sudan', 'taiwan', 'ukraine'
 ])
 def test_demo_region(name):
     profile = load_region(name)

@@ -100,6 +100,17 @@ export function catalogNumber(code) {
   return String('0123456789ABCDEFGHJKLMNPQRSTUVWXYZ'.indexOf(id[0])*10000 + Number(id.slice(1)));
 }
 
+export function catalogLink(row) {
+  const id = catalogNumber(row.norad);
+  if (!/^[1-9][0-9]{0,8}$/.test(id)) return null;
+  const link = document.createElement('a');
+  link.href = 'https://celestrak.org/NORAD/elements/table.php?CATNR='+id;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = 'CelesTrak / NORAD '+id;
+  return link;
+}
+
 function groupName(row) {
   if (row.catalog === 'both') return lang('Brightest and Earth Resources','Brillantes y recursos terrestres');
   if (row.catalog === 'resource') return lang('Earth Resources','Recursos terrestres');
@@ -115,6 +126,7 @@ function direction(hit) {
 }
 
 export function orbits({host,region,node,button,popup,getMap,getRows,getObserver,close}) {
+  const clock = () => Number(document.documentElement.dataset.replayTime)*1000 || Date.now();
   const layer = svg('svg',{id:'orbit-layer','aria-hidden':'true'});
   let active, timer, selected;
   const sky = node('div');
@@ -143,9 +155,10 @@ export function orbits({host,region,node,button,popup,getMap,getRows,getObserver
       sky.remove();
       return;
     }
-    const now = Date.now(), observer = site();
+    const now = clock(), observer = site();
     const moved = cached && (observer[0] !== cached.lon || observer[1] !== cached.lat);
-    if (!cached || cached.rows !== rows || now-cached.stamp >= 10000 || (moved && now-cached.stamp >= 200)) {
+    if (!cached || cached.rows !== rows || now < cached.stamp || now-cached.stamp >= 10000 ||
+        (moved && (document.documentElement.dataset.replayTime || now-cached.stamp >= 200))) {
       cached = {rows,stamp:now,lon:observer[0],lat:observer[1],hits:aboveHorizon(rows,observer,now).filter(hit => !rocket(hit.row))};
     } else if (moved && !update) {
       update = setTimeout(() => {update = null;drawSky();},200);
@@ -249,7 +262,7 @@ export function orbits({host,region,node,button,popup,getMap,getRows,getObserver
       drawSky();
       return;
     }
-    const now = active.fixed || Math.floor(Date.now()/10000)*10000;
+    const now = active.fixed || Math.floor(clock()/10000)*10000;
     if (now !== active.stamp) {
       active.stamp = now;
       active.points = [];
@@ -303,7 +316,7 @@ export function orbits({host,region,node,button,popup,getMap,getRows,getObserver
     const observer = site();
     const [lon,lat] = observer;
     const place = lat.toFixed(3) + ', ' + lon.toFixed(3);
-    const stamp = Date.now();
+    const stamp = clock();
     const objects = aboveHorizon(rows,observer,stamp);
     const hits = objects.filter(hit => !rocket(hit.row));
     const bodies = objects.filter(hit => rocket(hit.row));
@@ -364,10 +377,12 @@ export function orbits({host,region,node,button,popup,getMap,getRows,getObserver
     function refresh() {
       selected = pick.value;
       const row = rows.find(item => String(item.norad) === selected);
-      const now = Date.now();
+      const now = clock();
       const epoch = row.epoch*1000;
       details.replaceChildren(node('p',lang('Epoch','Fecha de referencia') + ' / ' + new Date(epoch).toISOString().slice(0,16).replace('T',' ') + ' UTC'));
-      if (groupName(row)) details.append(node('p',groupName(row) + ' / NORAD ' + catalogNumber(row.norad)));
+      const link = catalogLink(row);
+      if (link) details.append(link);
+      if (groupName(row)) details.append(node('p',groupName(row)));
       if (rocket(row)) details.append(node('p',lang('Rocket body','Cuerpo de cohete'),'orbit-warning'));
       if (active) {
         const remove = button(lang('Hide track','Ocultar trayectoria') + ' / ' + active.row.name,() => {hide();drawSky();refresh();});

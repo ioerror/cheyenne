@@ -305,7 +305,7 @@ const CRC = (() => {
   for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
   return t;
 })();
-function crc32(b) {
+export function crc32(b) {
   let c = 0xffffffff;
   for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
@@ -390,6 +390,28 @@ export async function openExport(inv, traces) {
   const preview = h('div', { class: 'ix-preview', tabindex: 0, 'aria-label': 'Preview of the export' });
   const status = h('div', { class: 'c-status' }, 'COMPOSING…');
   const side = h('div', { class: 'c-side' });
+  const records = traces.map(t => t.record).filter(Boolean);
+  const exportRecords = records.length ? h('button', { onclick: () => {
+    const data = JSON.stringify({ version: 1, items: records }, null, 2);
+    download(new Blob([data], { type: 'application/json' }), base + '_evidence.json');
+  } }, 'Save evidence JSON') : null;
+  const result = h('output', { role: 'status' });
+  const file = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true });
+  const check = h('button', { onclick: () => file.click() }, 'Check flight ZIP');
+  file.onchange = async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    file.value = '';
+    check.disabled = true;
+    result.textContent = 'Checking...';
+    try {
+      const { verifyPackage } = await import('./evidence.js');
+      const files = await verifyPackage(selected, crc32);
+      result.textContent = files.length + ' files match the manifest.';
+    } catch (error) {
+      result.textContent = error.message.startsWith('Digest mismatch') ? error.message : 'Cannot verify this ZIP.';
+    } finally { check.disabled = false; }
+  };
   const saveBtn = h('button', { class: 'primary', disabled: true });
   const shareBtn = h('button', { disabled: true, hidden: true }, 'SHARE…');
   let canvases = [], urls = [], run = 0, a = null, keys = null;
@@ -397,6 +419,7 @@ export async function openExport(inv, traces) {
   const seg = (options, current, onPick) => h('div', { class: 'seg' }, options.map(([val, label, title]) => h('button', { class: val === current ? 'on' : '', title, onclick: () => { onPick(val); redraw(); } }, label)));
   const controls = () => {
     side.replaceChildren(...[
+      h('div', { class: 'inv-block' }, exportRecords, file, check, result),
       h('div', { class: 'ctl' },
         h('span', { class: 'k' }, 'EXPORT'), seg([['series', 'SERIES', 'Numbered images to post in order'], ['single', 'SINGLE', 'One tall image of the whole line'], ['pdf', 'PDF', 'The series as pages of one document']], state.kind, (v) => { state.kind = v; }),
         state.kind === 'single'

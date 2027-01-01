@@ -177,7 +177,7 @@ On x86_64 or aarch64 Linux, enable Nix flakes. In the checkout, use
 | Task | Nix | Rootless Podman |
 | --- | --- | --- |
 | Start the Python board | `nix run .#board` | `nix run .#podman -- dev` |
-| Start the globe with 16 regions | `nix run .#world` | `nix run .#podman -- world` |
+| Start the globe with all regions | `nix run .#world` | `nix run .#podman -- world` |
 | Use saved maps and reports | `nix run .#world -- --offline` | `nix run .#podman -- world-offline` |
 | Replace both passwords | `nix run .#world -- --reset-logins` | `nix run .#podman -- world-reset` |
 
@@ -1286,6 +1286,40 @@ Extending it:
   `gazetteer.py`, raise `GAZ_VERSION`, and restart; the gazetteer rebuilds on next use.
 
 ## Development
+
+### Phone and Mac prototypes
+
+Run the build from a Git checkout. Use `iOS` in place of `android` on a Mac
+with Xcode. Omit `--land` and its path for a grid without coastlines.
+
+```sh
+uv run --python 3.12 --group dev --group maps --with briefcase==0.4.8 poe phone android --land .cache/sitrep/ne_10m_land.zip
+```
+
+The app starts offline. Select **Live data** to allow provider requests.
+Open a region and select **Update region** to collect its reports.
+
+Android and new Apple profiles use a private Unix socket. If the file path
+is too long, the app uses an unnamed Unix socket pair. Android keeps its
+browser address without opening a TCP port. Existing Apple profiles keep
+their local server so you can still open saved browser data.
+
+On a Mac with Xcode and an iOS 17 or later simulator, run
+`uv run --python 3.12 --with briefcase==0.4.8 python tools/check_ios.py`.
+The **iPhone simulator** workflow runs this test on request.
+
+For a native Mac window with the same local server and WebKit board, run
+`uv run --python 3.12 --group dev --with briefcase==0.4.8 poe phone macOS`.
+Open `build/cheyenne_phone/macos/app/Cheyenne.app` on a Mac with the same
+processor type. The **Mac desktop** workflow tests the app and compares its size,
+start time, memory use, and map speed with Electron.
+
+Run **Desktop app** to build all apps without a release. A `desktop-v*` tag
+also adds the desktop installers, native Mac apps, Python and Nix packages,
+Android files, and iOS archives to a draft release. Sign the Android and iOS
+device builds before installation. Use the simulator archive only in Simulator.
+
+### Tests
 
 The tests use pytest. The unit and server tests need nothing beyond the tools; the browser tests
 drive the board in headless Chromium with Playwright and need a network connection for map tiles

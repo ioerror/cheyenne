@@ -1,0 +1,12 @@
+{
+  "id": "berlin",
+  "name": "Berlin",
+  "country": "DE",
+  "timezone": "Europe/Berlin",
+  "center": [13.405, 52.52],
+  "languages": ["en", "es"],
+  "bbox": [11.65, 51.45, 15.2, 53.6],
+  "view_bbox": [12.35, 52.01, 14.46, 53.03],
+  "layers": ["aviation", "maritime", "hazards", "imagery"],
+  "feeds": []
+}

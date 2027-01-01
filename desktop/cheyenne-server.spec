@@ -12,6 +12,8 @@ ROOT = os.path.dirname(HERE)
 # The optional extras are imported late, inside functions, and load parts of themselves on demand.
 hidden = collect_submodules("anthropic") + collect_submodules("websockets") + ["certifi"]
 datas = [(os.path.join(ROOT, "web"), "web")]            # the board itself; common.WEB finds it beside the modules
+datas += [(os.path.join(ROOT, "viewer", "*." + ext), "viewer") for ext in ("html", "css", "js")]
+datas += [(os.path.join(ROOT, "regions", "*.json"), "regions")]
 datas += collect_data_files("certifi")                  # CA bundle for machines whose Python finds none
 datas += collect_data_files("anthropic")
 datas += copy_metadata("anthropic")

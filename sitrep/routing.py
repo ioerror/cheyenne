@@ -2,6 +2,9 @@ import json
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
+from .indicators import Observations
+from .store import digest
+
 
 DOCS = "https://stat.ripe.net/docs/data-api/api-endpoints/country-resource-stats.html"
 API = "https://stat.ripe.net/data/country-resource-stats/data.json"
@@ -109,4 +112,13 @@ def collect(country, fetch, now):
     if earlier:
         summary["bgp_previous"] = list(earlier)
         summary["title"] += " 24 hours earlier, " + _counts(earlier) + "."
-    return [summary, *changes]
+    history = []
+    for when in sorted(samples):
+        if when % 1800 and when != stamp:
+            continue
+        key = 'ripestat-' + digest(f'bgp-{when}'.encode())
+        for field, value in zip(FIELDS, samples[when]):
+            unit = 'ASNs' if field == 'asns_ris' else 'prefixes'
+            history.append(dict(id=key, time=when, metric=field, unit=unit, value=value,
+                                time_precision='minute', location=country))
+    return Observations([summary, *changes], history)

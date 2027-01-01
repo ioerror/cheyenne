@@ -1,6 +1,5 @@
 import argparse
 from contextlib import closing
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -98,7 +97,14 @@ def update(folder, region, state, stamp):
         write_file(path, json.dumps(state).encode())
 
 
+def schedule(folder):
+    path = folder / 'schedule.json'
+    return json.loads(path.read_bytes()) if path.exists() else {'after': {}}
+
+
 def run(profiles, stamp=None):
+    import fcntl
+
     if not active(stamp):
         return
     regions = [load_region(profile) for profile in profiles]
@@ -112,8 +118,7 @@ def run(profiles, stamp=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        path = folder / 'schedule.json'
-        state = json.loads(path.read_bytes()) if path.exists() else {'after': {}}
+        state = schedule(folder)
         last = state.get('last')
         start = names.index(last) + 1 if last in names else 0
         for region in regions[start:] + regions[:start]:

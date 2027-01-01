@@ -243,7 +243,7 @@ def test_reader(site):
         assert not page.evaluate('caches.keys().then(keys => keys.length)')
         assert not page.evaluate('navigator.serviceWorker.getRegistrations().then(items => items.length)')
         page.locator('.row').first.click()
-        assert 'headline names' in page.locator('#detail').inner_text()
+        assert page.locator('#detail').inner_text().count('Place in headline') == 1
         page.locator('#close').click()
         assert page.locator('header #lang').count() == 0
         page.locator('#layers').tap()
@@ -298,8 +298,10 @@ def test_reader(site):
         page.wait_for_selector('.row')
         assert 'Offline copy' in page.locator('#alert').inner_text()
         assert not page.locator('#workspace').is_visible()
+        page.locator('#region-theme').tap()
         context.set_offline(False)
         page.reload()
+        page.get_by_role('button', name='Use night theme').wait_for()
         page.wait_for_selector('.city')
         page.locator('#health').tap()
         page.locator('#manage-copy').tap()
@@ -406,7 +408,7 @@ def test_simple_map(site):
         page.goto(url)
         page.wait_for_selector('svg.simple-map path')
         page.locator('.simple-map [role=button]').first.tap()
-        assert 'headline names' in page.locator('#detail').inner_text()
+        assert page.locator('#detail').inner_text().count('Place in headline') == 1
         page.locator('#close').tap()
         check_layers(page)
         page.goto(url + '?simple')
@@ -599,3 +601,36 @@ def test_routing_status(site):
         api.expect(control).to_contain_text('+4%')
         browser.close()
     db.close()
+
+
+@pytest.mark.browser
+def test_news_links_and_revisions(site):
+    api = pytest.importorskip('playwright.sync_api')
+    directory, url = site
+    db, region = build(directory)
+    source = dict(SOURCE, id='other', name='Second source')
+    link = dict(ITEM, title='<img> Another headline', time=TIME - 6, url='https://example.org/?utm_medium=feed')
+    match = dict(OTHER, title='New headline!', url='https://second.example/report')
+    ingest(db, source, region, [link, match], TIME + 1)
+    ingest(db, SOURCE, region, [dict(ITEM, title='New headline')], TIME + 2)
+    export(db, region, [SOURCE, source], directory, TIME + 3)
+    db.close()
+    with api.sync_playwright() as runtime, runtime.chromium.launch() as browser:
+        page = browser.new_page(viewport={'width': 390, 'height': 820})
+        page.set_default_timeout(6000)
+        page.goto(url + '?text')
+        page.locator('#feed .row').first.click()
+        detail = page.locator('#detail')
+        api.expect(detail).to_contain_text('Previous headline')
+        api.expect(detail).to_contain_text(ITEM['title'])
+        matches = detail.locator('details')
+        api.expect(matches.locator('summary')).to_have_text('Related reports (2)')
+        matches.locator('summary').click()
+        api.expect(matches).to_contain_text('Same canonical URL')
+        api.expect(matches).to_contain_text('Same headline and UTC date')
+        api.expect(matches).to_contain_text('Second source')
+        api.expect(matches.locator('img')).to_have_count(0)
+        api.expect(matches.locator('a').first).to_have_text(link['title'])
+        assert matches.locator('a').evaluate_all('links => links.map(a => a.href)') == [link['url'], match['url']]
+        matches.locator('summary').click()
+        assert not matches.locator('a').first.is_visible()

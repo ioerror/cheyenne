@@ -1,3 +1,4 @@
+import { apiPath } from './workspace.js';
 // Visualisation presets per data type, expressed as dynamic-tiler query strings.
 // Tiles are rendered server-side by the Planetary Computer data API from the
 // cloud-optimised GeoTIFFs, so the browser only ever decodes small PNGs.
@@ -125,11 +126,11 @@ export function quicklookUrl(collection, item, q, size = 384) {
 }
 
 export function exportUrl(collection, item, q, name, size = 2048) {
-  return `/api/export?collection=${collection}&item=${encodeURIComponent(item)}&viz=${encodeURIComponent(q)}&name=${name}&size=${size}`;
+  return apiPath(`/api/export?collection=${collection}&item=${encodeURIComponent(item)}&viz=${encodeURIComponent(q)}&name=${name}&size=${size}`);
 }
 
 export function downloadUrl(collection, item, asset) {
-  return `/api/download?collection=${collection}&item=${encodeURIComponent(item)}&asset=${encodeURIComponent(asset)}`;
+  return apiPath(`/api/download?collection=${collection}&item=${encodeURIComponent(item)}&asset=${encodeURIComponent(asset)}`);
 }
 
 export function gibsTemplate(layer, date) {

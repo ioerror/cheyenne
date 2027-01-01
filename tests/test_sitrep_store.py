@@ -551,3 +551,21 @@ def test_ambiguous_tracks(database):
         collect(database, region, [(source, worker)], stamp)
     rows = snapshot(database, region, [source], stamp)['events']
     assert len(rows) == 4 and [row['identity'] for row in rows if 'track' in row] == ['Two']
+
+
+def test_prior_title_respects_reviews_and_area(database):
+    def row(region=REGION):
+        return snapshot(database, region, [SOURCE], NOW + 60)['events'][0]
+
+    first = dict(ITEM, precision='point', geometry=dict(type='Point', coordinates=[-80, 22]))
+    ingest(database, SOURCE, REGION, [first], NOW)
+    ingest(database, SOURCE, REGION, [dict(ITEM, title='Second')], NOW + 1)
+    assert row()['previous']['title'] == ITEM['title']
+    smaller = dict(REGION, boundary={'type': 'Polygon', 'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]]]})
+    assert 'previous' not in row(smaller)
+    review(database, row()['id'], 'corrected', 'Replacement', NOW + 2)
+    assert 'previous' not in row()
+    ingest(database, SOURCE, REGION, [dict(ITEM, title='Third')], NOW + 3)
+    assert 'previous' not in row()
+    ingest(database, SOURCE, REGION, [dict(ITEM, title='Fourth')], NOW + 4)
+    assert row()['previous'] == dict(title='Third', changed=NOW + 3)

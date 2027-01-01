@@ -4,7 +4,9 @@ import json
 import math
 from pathlib import Path
 import re
-import subprocess
+import shutil
+import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
@@ -15,6 +17,9 @@ from .collector import SecureRedirect, write_file
 from .feeds import FAA, _faa, _link
 from .products import _read
 from .regions import identifier, rings
+
+if sys.platform not in ('android', 'ios') and not hasattr(sys, 'getandroidapilevel'):
+    import subprocess
 
 TFR = 'https://tfr.faa.gov/'
 LIST = TFR + 'tfrapi/getTfrList'
@@ -30,6 +35,8 @@ FIR_FILE = '[A-Z][A-Z][A-Z][A-Z].geojson'
 FIR_CODE = re.compile(r'\bFLIGHT INFORMATION REGION \(([A-Z]{4})\)')
 KICZ = re.compile(r'\bKICZ\s+(?:NOTAM\s+)?(A[0-9]{4}/[0-9]{2})\b')
 PROHIBITION = 'PROHIBITION AGAINST CERTAIN FLIGHTS'
+HISTORY = 7 * 86400
+ENDED = {'expired', 'withdrawn', 'replaced', 'cancelled'}
 
 
 def text(body):
@@ -45,8 +52,8 @@ def date_time(value):
 
 
 def status(row, now):
-    if row.get('status') == 'cancelled':
-        return 'cancelled'
+    if row.get('status') in ENDED or row.get('status') == 'unknown':
+        return row['status']
     periods = row.get('windows') or [row]
     if any(w.get('starts') is None or
            (w.get('ends') is None and not w.get('permanent')) or
@@ -154,7 +161,7 @@ def _terms(body, number):
         fields['status'] = 'cancelled'
     match = re.search(r'\b(?:EXCEPT(?:IONS?)?|EXEMPTIONS?)\b.{0,320}', body, re.I)
     if match:
-        fields['exceptions'] = match[0].partition(' ENDSECTION')[0]
+        fields['exceptions'] = match[0].partition(' ENDSECTION')[0].partition(' B. PERMITTED OPERATIONS')[0]
     return fields
 
 
@@ -199,18 +206,25 @@ def restrictions(config, fetch):
         except (ValueError, KeyError, TypeError, IndexError, OSError):
             row = dict(id='fdc-' + key.replace('/', '-'), number='FDC ' + key, kind='tfr',
                        url=TFR + 'tfr3/?page=detail_' + key.replace('/', '_'), source='faa-tfr',
-                       title=item['description'][:240], summary='Check the original notice for effective times.')
+                       title=item['description'][:240])
         output.append(row)
     return output
 
 
 def pdf_text(body):
-    if not body.startswith(b'%PDF-'):
+    if not body.startswith(b'%PDF-') or sys.platform in ('android', 'ios') or hasattr(sys, 'getandroidapilevel'):
         return ''
+
+    env = {'PATH': '/usr/bin:/bin', 'LANG': 'C'}
+    args = (['pdftotext', '-f', '1', '-l', '3', '-layout', '-', '-']
+            if shutil.which('pdftotext', path=env['PATH']) else
+            ['mutool', 'draw', '-q', '-F', 'txt', '-o', '-', '/proc/self/fd/0', '1-3'])
     try:
-        result = subprocess.run(['pdftotext', '-f', '1', '-l', '3', '-layout', '-', '-'],
-                                input=body, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                timeout=6, check=True, env={'PATH': '/usr/bin:/bin', 'LANG': 'C'})
+        with tempfile.TemporaryFile() as document:
+            document.write(body)
+            document.seek(0)
+            result = subprocess.run(args, stdin=document, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, timeout=6, check=True, env=env)
     except (OSError, subprocess.SubprocessError):
         return ''
     return ' '.join(result.stdout[:100000].decode('utf-8', 'replace').split())
@@ -219,32 +233,105 @@ def pdf_text(body):
 PDF = re.compile(re.escape(FAA.rsplit('/', 1)[0]) + r'/(?:us_restrictions/(?:doc/)?|media/)[A-Za-z0-9_-]+[.]pdf', re.I)
 
 
+def security_area(doc):
+    match = re.search(r'\bWITHIN AN AREA DEFINED AS (.{1,1800}?) TO (?:THE )?POINT OF ORIGIN\b', doc)
+    if not match or doc.count('AREA DEFINED AS') != 1:
+        return None
+
+    def degrees(value):
+        d, m, s = int(value[:-5]), int(value[-5:-3]), int(value[-3:-1])
+        if m > 59 or s > 59:
+            raise ValueError('Invalid coordinate.')
+        return (d + m / 60 + s / 3600) * (-1 if value[-1] in 'SW' else 1)
+
+    points = []
+    for pair in match[1].split(' TO '):
+        coordinate = re.fullmatch(r'([0-9]{6}[NS]) ?([0-9]{7}[EW])', pair)
+        if not coordinate:
+            return None
+        try:
+            x, y = degrees(coordinate[2]), degrees(coordinate[1])
+        except ValueError:
+            return None
+        if abs(x) > 180 or abs(y) > 90 or [x, y] in points:
+            return None
+        points.append([x, y])
+    if len(points) < 3:
+        return None
+    points.append(points[0])
+    if any(abs(a[0] - b[0]) > 180 for a, b in zip(points, points[1:])):
+        return None
+    if not sum(a[0]*b[1] - a[1]*b[0] for a, b in zip(points, points[1:])):
+        return None
+    return dict(type='Polygon', coordinates=[points])
+
+
 def security_period(doc, number):
-    if not re.search(r'\bKICZ\s+(?:NOTAM\s+)?' + re.escape(number) + r'\b', doc):
+    doc = ' '.join(doc.upper().split())
+    header = KICZ.search(doc)
+    if not header or header[1] != number:
         return {}
     terms = _terms(doc, 'KICZ ' + number)
     stamp = r'\d{1,2} [A-Z]{3} \d\d:?\d\d (?:UTC )?\d{4}'
-    match = re.search(r'(SFC|FL ?\d+)\s*[-\u2013\u2014]\s*(UNL|FL ?\d+)[:;,]? (' + stamp + ') UNTIL (' + stamp + '|PERM)' + r'(?=[. ]|$)', doc)
-    if not match:
-        return terms
 
     def parse(value):
         return epoch(value.replace(':', '').replace(' UTC ', ' '), '%d %b %H%M %Y')
 
+    created = re.search(r'\bCREATED: (' + stamp + r')\b', doc)
+    if created:
+        terms['created'] = parse(created[1])
+    prior = re.search(r'\b(NOTAMR|NOTAMC|REPLACES|CANCELS) (?:KICZ )?(A[0-9]{4}/[0-9]{2})\b', doc)
+    if prior and prior[2] != number:
+        if prior[1] in ('NOTAMC', 'CANCELS'):
+            terms.update(cancels='KICZ ' + prior[2], status='cancelled')
+        else:
+            terms['replaces'] = 'KICZ ' + prior[2]
+    match = re.search(r'(SFC|FL ?\d+)\s*[-\u2013\u2014]\s*(UNL|FL ?\d+)[:;,]? (' + stamp + ') UNTIL (' + stamp + '|PERM)' + r'(?=[. ]|$)', doc)
+    if not match:
+        return terms
     permanent = match[4] == 'PERM'
     result = dict(altitude=match[1] + ' - ' + match[2], starts=parse(match[3]),
-                  ends=None if permanent else parse(match[4]), permanent=permanent,
-                  summary='Check the FAA notice for applicability and exceptions.')
+                  ends=None if permanent else parse(match[4]), permanent=permanent)
+    if not permanent and result['ends'] <= result['starts']:
+        return terms
+    scope_text = doc[:prior.start()] + doc[prior.end():] if prior else doc
+    valid_id = set(KICZ.findall(scope_text)) == {number}
+    if PROHIBITION in doc and 'ARE PROHIBITED FROM OPERATING' in doc and valid_id:
+        shape = security_area(doc)
+        if shape:
+            result.update(geometry=shape, prohibition=True)
     scope = re.search(r'ARE PROHIBITED FROM OPERATING AT ALL ALTITUDES IN THE '
                       r'[A-Z -]{2,60} FLIGHT INFORMATION REGION \(([A-Z]{4})\) DUE TO ', doc)
-    if (scope and match.group(1, 2) == ('SFC', 'UNL') and PROHIBITION in doc
-            and set(KICZ.findall(doc)) == {number} and set(FIR_CODE.findall(doc)) == {scope[1]}):
+    if (scope and 'AREA DEFINED AS' not in doc and match.group(1, 2) == ('SFC', 'UNL') and PROHIBITION in doc
+            and valid_id and set(FIR_CODE.findall(doc)) == {scope[1]}):
         result['whole_fir'] = scope[1]
     return dict(result, **terms)
 
 
+def security_notice(title, link, fetch):
+    key = hashlib.sha256(link.encode()).hexdigest()[:32]
+    row = dict(id='index-' + key, title=title, kind='index', url=link, source='faa-index')
+    heading = title.upper()
+    number = KICZ.search(heading)
+    if not number:
+        return row
+    row.update(number='KICZ ' + number[1], kind='notam')
+    codes = set(FIR_CODE.findall(heading))
+    if len(codes) == 1:
+        row['fir'] = codes.pop()
+    if PDF.fullmatch(link) and len(set(KICZ.findall(heading))) == 1:
+        try:
+            row.update(security_period(pdf_text(fetch(link)), number[1]))
+        except (HTTPException, OSError, ValueError, KeyError):
+            pass
+        if row.get('whole_fir') != row.get('fir') or PROHIBITION not in heading:
+            row.pop('whole_fir', None)
+    if 'starts' not in row and 'status' not in row:
+        row['status'] = 'unknown'
+    return row
+
+
 def security(region, fetch):
-    rows = []
     body = fetch(FAA)
     sections = settings(region)['sections'] or [region['country']]
     items = {}
@@ -254,27 +341,54 @@ def security(region, fetch):
             raise ValueError('Check the FAA section code.')
         for item in links:
             items[item['id']] = item
-    for item in items.values():
-        link, title = item['url'], item['title'].removeprefix('FAA index. ')
-        row = dict(id='index-' + item['id'], title=title, kind='index', url=link, source='faa-index')
-        heading = title.upper()
-        number = KICZ.search(heading)
-        if number:
-            row.update(number='KICZ ' + number[1], kind='notam')
-            codes = set(FIR_CODE.findall(heading))
-            if len(codes) == 1:
-                row['fir'] = codes.pop()
-        if number and PDF.fullmatch(link):
-            try:
-                doc = pdf_text(fetch(link)).upper()
-            except (OSError, ValueError):
-                doc = ''
-            row.update(security_period(doc, number[1]))
-            if (row.get('whole_fir') != row.get('fir') or PROHIBITION not in heading
-                    or len(set(KICZ.findall(heading))) != 1):
-                row.pop('whole_fir', None)
-        rows.append(row)
-    return rows
+    return [security_notice(item['title'].removeprefix('FAA index. '), item['url'], fetch)
+            for item in items.values()]
+
+
+def out_of_range(row, now):
+    return any(t is not None and t <= now - HISTORY for t in (row.get('ended_at'), row.get('ends')))
+
+
+def retain_notices(current, previous, now):
+    old = {r['number']: r for r in previous if r.get('kind') == 'notam' and r.get('number')}
+    listed = {r.get('number') for r in current}
+    changes = {}
+    for row in current:
+        if row.get('cancels'):
+            changes[row['cancels']] = dict(status='cancelled', ended_at=row.get('created', now))
+        if row.get('replaces') and row.get('starts') is not None and row['starts'] <= now:
+            changes[row['replaces']] = dict(status='replaced', ended_at=row['starts'], replaced_by=row['number'])
+    result = []
+    seen = set()
+    for row in [*current, *old.values()]:
+        if row.get('kind') != 'notam' or not row.get('number'):
+            result.append(row)
+            continue
+        number = row['number']
+        if number in seen:
+            continue
+        seen.add(number)
+        prior = old.get(number)
+        if number not in listed:
+            if row.get('starts') is None or row['starts'] > now:
+                continue
+            if row.get('status') not in ENDED:
+                if row.get('ends') is not None and row['ends'] <= now:
+                    row = dict(row, status='expired')
+                else:
+                    row = dict(row, status='withdrawn', ended_at=now)
+        elif prior and prior.get('status') in ('cancelled', 'replaced'):
+            row = prior
+        elif prior and row.get('status') == 'unknown':
+            row = prior if prior.get('status') in ENDED else dict(prior, status='unknown')
+        elif row.get('status') == 'cancelled':
+            row = {**(prior or {}), **row, 'ended_at': row.get('created', now)}
+        if number in changes:
+            row = {**row, **changes[number]}
+        if row.get('status') in ENDED and out_of_range(row, now):
+            continue
+        result.append(row)
+    return result[:512]
 
 
 def route_time(ref, value):
@@ -405,6 +519,8 @@ def refresh_airspace(region, now=None, fetch=download):
             rows = parse(config, get)
             if len(rows) > 150:
                 raise ValueError('Too many FAA notices.')
+            if key == 'faa-index':
+                rows = retain_notices(rows, old.get('notices', []), now)
             data.update(notices=rows, success=now)
         except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError,
                 HTTPException, OverflowError, RecursionError):
@@ -462,7 +578,11 @@ def read_airspace(region, now):
         if not fresh and key != 'faa-route':
             complete = False
         for row in data.get('notices', []):
-            value = status(row, now) if fresh else 'unknown'
+            value = status(row, now) if fresh or row.get('status') in ENDED else 'unknown'
+            if row.get('status') in ENDED and out_of_range(row, now):
+                continue
+            if row.get('summary', '').startswith(('Check the FAA notice', 'Check the original notice')):
+                row = {k: v for k, v in row.items() if k != 'summary'}
             if value == 'unknown' and row['kind'] in ('tfr', 'notam'):
                 complete = False
             rows.append(dict(row, status=value))

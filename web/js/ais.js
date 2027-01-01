@@ -1,3 +1,4 @@
+import { hosted, apiPath } from './workspace.js';
 // AIS: live ship positions merged from several free feeds by the local server (see ais.py),
 // and a map of where free AIS coverage actually exists. With an AIS logger configured on the server
 // (see aislog.py), ships also open from its history, and a board clock set back shows ships then.
@@ -219,7 +220,7 @@ async function load() {
     if (t === null) { ais.pastNote = null; ais.pastCredits = []; pastKey = null; }
     if (ais.ships) {
       if (t !== null) await loadPast(t, mine);
-      else setData('cy-ais', `/api/ais?${q}`);
+      else setData('cy-ais', apiPath(`/api/ais?${q}`));
     }
     if ((was === null) !== (t === null)) emit('ais');
     lastBox = box;
@@ -258,7 +259,7 @@ export function setAis(patch) {
     request += 1;
     ais.past = null; pastKey = null;
     clearShip();
-    if (was) fetch('/api/ais', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"action":"stop"}' }).catch(() => {});
+    if (was && !hosted) fetch('/api/ais', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"action":"stop"}' }).catch(() => {});
     setLamp('ais', '');
     render();
     emit('ais');
@@ -519,6 +520,7 @@ async function recordDrawn() {
 }
 
 function recordingBlock() {
+  if (hosted) return h('a', { href: 'ops/' }, 'AIS RECORDINGS');
   const areas = rec ? rec.areas : [];
   const mb = rec ? (rec.bytes / 1e6).toFixed(rec.bytes < 1e7 ? 1 : 0) : '0';
   return h('div', { class: 'ais-rec' },

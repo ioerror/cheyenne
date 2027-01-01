@@ -155,6 +155,8 @@ input[type=range]::-moz-range-thumb { width: 8px; height: 14px; background: var(
   background: linear-gradient(180deg, rgba(1, 8, 10, 0.97), rgba(1, 8, 10, 0.86));
   border-bottom: 1px solid var(--line);
 }
+#phone-network, [data-phone] .brand a, [data-phone] .boot-box a { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; }
+#phone-network { padding: 0 12px; cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
 .brand-mark {
   width: 34px; height: 34px; border: 1px solid var(--ink); border-radius: 50%; position: relative; overflow: hidden;
@@ -1119,3 +1121,45 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 4px; text-align: cent
   .inv-top { flex-wrap: wrap; }
   .inv-space { padding: 10px; }
 }
+
+[data-hosted] :is(#tab-intel, #mnav [data-pane=intel]) { display: none; }
+[data-hosted] .brand a { display: inline-flex; align-items: center; min-height: 44px; }
+#analysis {
+  width: min(390px, calc(100vw - 24px)); max-height: 80dvh;
+  background: var(--panel-solid); color: var(--ink); padding: 14px;
+  border: 1px solid var(--line-hi); border-radius: 12px;
+}
+#analysis::backdrop { background: #01060888; }
+#analysis header { display: flex; align-items: center; justify-content: space-between; }
+#analysis b { font-size: 15px; color: var(--ink-hi); }
+#analysis p { color: var(--ink-dim); overflow-wrap: anywhere; }
+#analysis button {
+  min-width: 0; min-height: 44px; border-radius: 6px; white-space: normal; overflow-wrap: anywhere;
+}
+.analysis-actions { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+:root[data-day]:has(#analysis) {
+  --bg: #e3edef; --panel: #faf9f5f7; --panel-solid: #faf9f5;
+  --ink: #086164; --ink-hi: #122f3a; --ink-dim: #49616d;
+  --line: #bccdcc; --line-hi: #618990; --amber: #914118; --red: #96253c;
+}
+:root[data-day]:has(#analysis) :is(#topbar, #mnav, #bottombar, input, select, .panel, button:not(.on)) {
+  background: var(--panel-solid); color-scheme: light;
+}
+@media (max-width: 410px) {
+  #mnav button { padding-inline: 2px; font-size: 11px; letter-spacing: 0.03em; }
+}
+
+#analysis details { margin-top: 6px; border-top: 1px solid var(--line); }
+#analysis summary { padding: 14px 0; cursor: pointer; color: var(--ink-hi); }
+#analysis select { min-width: 0; min-height: 44px; border-radius: 6px; text-overflow: ellipsis; }
+#analysis [open] .analysis-actions { margin-bottom: 8px; }
+#analysis label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+#analysis input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--ink); }
+#analysis input[type=datetime-local] {
+  grid-column: 1 / -1; width: 100%; min-width: 0; min-height: 44px;
+  background: var(--panel-solid); color: var(--ink-hi); border: 1px solid var(--line-hi);
+}
+#analysis #timeline { margin-top: 8px; height: 110px; background: #010608; }
+#analysis #timeline-empty { text-align: center; color: #a6bbc9; }
+#analysis summary:focus-visible { outline: 1px solid var(--ink); }
+#analysis .analysis-actions a { display: grid; place-items: center; min-height: 44px; }

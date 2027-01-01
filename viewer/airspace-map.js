@@ -37,19 +37,21 @@ export function noticeBounds(notice) {
 
 export function noticeFeatures(rows,selectedId) {
   const features = [];
-  for (const {id,title,number,geometry,status,sector,whole_fir} of rows) {
-    const current = ['active','scheduled'].includes(status);
+  for (const {id,title,number,geometry,status,sector,whole_fir,prohibition,historic=false,inRange} of rows) {
+    const current = ['active','scheduled'].includes(status) || (historic && inRange);
     if ((!sector && !current) || !extent(geometry)) continue;
     const reference = !!sector && (!current || whole_fir !== sector.code);
     const selected = id === selectedId;
     const scheduled = status === 'scheduled';
-    const color = reference ? '#aec3d5' : selected ? '#fff1aa' : scheduled ? '#c1abff' : sector ? '#ff786f' : '#ffae57';
-    const properties = {id,color,selected,scheduled,reference,sector:!!sector,label:[number,title].filter(Boolean).join(' / ')};
+    const color = reference ? '#aec3d5' : selected ? '#fff1aa' : historic ? '#99b9d1' :
+      scheduled ? '#c1abff' : sector || prohibition ? '#ff786f' : '#ffae57';
+    const properties = {id,color,selected,scheduled,historic,reference,sector:!!sector,label:[number,title].filter(Boolean).join(' / ')};
     const shape = reference ? {type:'MultiLineString',coordinates:geometry.type === 'Polygon' ?
       geometry.coordinates : geometry.coordinates.flat()} : geometry;
     features.push({type:'Feature',geometry:shape,properties});
   }
-  features.sort((a,b) => Number(a.properties.selected)-Number(b.properties.selected));
+  features.sort((a,b) => Number(a.properties.selected)-Number(b.properties.selected) ||
+    Number(b.properties.historic)-Number(a.properties.historic));
   return {type:'FeatureCollection',features};
 }
 
@@ -61,13 +63,13 @@ export function noticeLayers() {
   const line = {'line-color':color,'line-width':['case',selected,3,sector,2.5,2]};
   return [
     {id:'notice-fill',source,type:'fill',filter:['==',['geometry-type'],'Polygon'],
-      paint:{'fill-color':color,'fill-opacity':['case',selected,0.27,sector,0.18,0.12]}},
-    {id:'notice-active',source,type:'line',filter:['all',['==',['get','scheduled'],false],['==',sector,false]],paint:line},
+      paint:{'fill-color':color,'fill-opacity':['case',selected,0.27,['get','historic'],0.05,sector,0.18,0.12]}},
     {id:'notice-reference',source,type:'line',filter:['==',['get','reference'],true],
       paint:{...line,'line-width':1.5,'line-dasharray':[2,3]}},
     {id:'notice-scheduled',source,type:'line',filter:['all',['==',['get','reference'],false],
-      ['any',['==',['get','scheduled'],true],['==',sector,true]]],
+      ['any',['==',['get','scheduled'],true],['==',['get','historic'],true],['==',sector,true]]],
       paint:{...line,'line-dasharray':[3,2]}},
+    {id:'notice-active',source,type:'line',filter:['all',['==',['get','scheduled'],false],['==',['get','historic'],false],['==',sector,false]],paint:line},
     {id:'notice-point',source,type:'circle',filter:['==',['geometry-type'],'Point'],
       paint:{'circle-color':color,'circle-radius':['case',selected,8,6],
         'circle-stroke-color':'#14212c','circle-stroke-width':2}}

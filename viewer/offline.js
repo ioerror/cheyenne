@@ -4,7 +4,7 @@ const worker = new URL('sw.js', root)
 const prefix = 'cheyenne-briefing:' + encodeURIComponent(root.pathname) + ':'
 const cacheName = prefix + '1'
 const key = new URL('.briefing', root).href
-const files = ['trends.js', 'trends.css',
+const files = ['trends.js', 'theme.js', 'quiet.js', 'dashboard.js', 'infrastructure.js', 'cases.js', 'vessels.js', 'weather.js', 'density.js', 'compare-map.js', 'coverage-grid.js', 'areas.js', 'changes.js', 'timeline.js', 'atlas.js', 'theme.css', 'trends.css',
             'satellite.min.js', 'orbits.js', 'orbits.css',
             'products.js', 'products.css',
             'notebook.js', 'notebook.css',

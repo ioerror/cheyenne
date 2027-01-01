@@ -11,6 +11,7 @@ export function regional(snapshot, {replay=false} = {}) {
 }
 
 function writer(root, node, region) {
+  const phone = document.documentElement.hasAttribute('data-phone');
   const box = node('section');
   box.id = 'rule-editor';
   const notice = node('p','Read area rules...');
@@ -34,13 +35,13 @@ function writer(root, node, region) {
       const response = await fetch(url,options);
       if (!response.ok) {
         if (response.status === 401) items.replaceChildren();
-        notice.textContent = response.status === 403 ? 'Check the writer account.' : 'Check the area and writer access.';
+        notice.textContent = phone ? 'Cannot update the area rules.' : response.status === 403 ? 'Check the writer account.' : 'Check the area and writer access.';
         return;
       }
       const result = await response.json();
       if (!box.isConnected || !endpoint() || current?.region.id !== region) return;
       render(result.rules);
-      notice.textContent = body ? 'Area rules changed. The next update uses the new rules.' : 'Changes apply to all readers.';
+      notice.textContent = body ? 'Area rules changed. The next update uses the new rules.' : phone ? 'Changes apply on this device.' : 'Changes apply to all readers.';
     } catch {
       notice.textContent = 'Cannot load the area rules.';
     }
@@ -85,8 +86,8 @@ function writer(root, node, region) {
       options.append(holder);
     }
     form.append(options);
-    const user = field('user','Writer name','text');
-    const password = field('password','Writer password','password');
+    const user = !phone && field('user','Writer name','text');
+    const password = !phone && field('password','Writer password','password');
     const save = node('button','Apply');
     save.type = 'submit';
     form.append(save);
@@ -103,10 +104,12 @@ function writer(root, node, region) {
       const change = action === 'old' ? {action:'remove',name:rows[index].name} :
         {action:'save',name:name.value.trim(),kind:kind.value,points:areas[index].points,dwell:Number(dwell.value),
           events:[...options.querySelectorAll(':checked')].map(input => input.value)};
-      const value = password.value;
-      password.value = '';
+      if (!phone) {
+        Object.assign(change,{user:user.value,password:password.value});
+        password.value = '';
+      }
       save.disabled = true;
-      await request({...change,user:user.value,password:value});
+      await request(change);
       save.disabled = false;
     };
     items.append(form);
@@ -143,7 +146,6 @@ export function analysisMenu({node,popup}) {
     }
     if (data.outages) {
       const box = section('Outage timeline','7 days');
-      box.append(node('p','Compare power, Internet, BGP, and night lights. Times alone cannot show a cause. Missing reports leave gaps.'));
       for (const day of data.outages) {
         const part = node('article');
         part.append(node('strong',day.date));
@@ -161,8 +163,7 @@ export function analysisMenu({node,popup}) {
     if (data.news) {
       const {reports,groups,origins,unknown,omitted} = data.news;
       const box = section('News sources',reports);
-      box.append(node('p',origins + ' distinct cited sites / ' + unknown + ' reports without a source link.'),
-        node('p','This is an estimate of independent sources. Different sites can repeat the same account.'));
+      box.append(node('p',origins + ' distinct cited sites / ' + unknown + ' reports without a source link.'));
       if (omitted) box.append(node('p',omitted + ' additional copies have no source count.'));
       if (origins > groups.length) box.append(node('p','The list shows the 24 most cited sites.'));
       for (const group of groups) {
@@ -175,7 +176,6 @@ export function analysisMenu({node,popup}) {
     }
     if (data.calls) {
       const box = section('Port calls',data.calls.length);
-      box.append(node('p','AIS reports show time in each area. They cannot confirm that a ship was at anchor or tied to a berth.'));
       for (const row of data.calls) {
         const part = node('article');
         const minutes = Math.floor((row.end.time - row.start.time)/60);
@@ -189,7 +189,6 @@ export function analysisMenu({node,popup}) {
     }
     if (data.revisions) {
       const box = section('Notice revisions',data.revisions.length);
-      box.append(node('p','Compare the two source checks. Check the original notice before flight.'));
       function display(field, value) {
         if (value == null || value === '') return 'No value';
         if (field === 'windows') return value.map(pair => pair.map(when).join(' to ')).join(', ');

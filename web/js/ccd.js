@@ -1,3 +1,4 @@
+import { apiPath } from './workspace.js';
 // CCD: coherent change detection between NISAR geocoded SLC (GSLC) scenes.
 //
 // Coherence measures how much the fine radar "texture" (phase) of the ground stayed the same
@@ -55,8 +56,8 @@ async function search(rerender) {
   const t1 = S.custom && S.to ? Date.parse(`${S.to}T23:59:59Z`) : Date.now();
   const t0 = S.custom && S.from ? Date.parse(`${S.from}T00:00:00Z`) : Date.now() - Math.max(60, S.pastDays) * DAY;
   const key = JSON.stringify([aoi, isoDay(t0), isoDay(t1)]);
-  if (ccd.searchKey === key && (ccd.scenes || ccd.searching)) return;
-  Object.assign(ccd, { searchKey: key, searching: true, searchErr: null });
+  if (ccd.searchKey === key && (ccd.scenes || ccd.searching || ccd.searchErr)) return;
+  Object.assign(ccd, { searchKey: key, searching: true, searchErr: null, scenes: null });
   const q = aoiQuery(aoi);
   q.set('dataset', 'NISAR'); q.set('processingLevel', 'GSLC'); q.set('maxResults', '250'); q.set('output', 'geojson');
   q.set('start', new Date(t0).toISOString().replace(/\.\d+Z$/, 'Z')); q.set('end', new Date(Math.min(t1, Date.now())).toISOString().replace(/\.\d+Z$/, 'Z'));
@@ -75,6 +76,7 @@ async function search(rerender) {
     ccd.scenes = [...best.values()].filter((r) => r.url).sort((a, b) => b.time - a.time);
     ccd.picks = {};
   } catch (e) {
+    if (ccd.searchKey !== key) return;
     ccd.searchErr = e.message;
   }
   ccd.searching = false;
@@ -114,7 +116,7 @@ function areaBox() {
 
 async function fetchWindow(url, params, signal) {
   const q = new URLSearchParams({ url, pol: ccd.pol, ...params });
-  const res = await fetch(`/api/nisar/window?${q}`, { signal });
+  const res = await fetch(apiPath(`/api/nisar/window?${q}`), { signal });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     try { msg = (await res.json()).error || msg; } catch { /* not JSON */ }
@@ -400,14 +402,15 @@ export function ccdSection(con, rerender, hooks = {}) {
   progEl = h('i');
   noteEl = h('div', { class: 'note' + (busy ? ' amber' : ''), style: { padding: '6px 0 0' } }, ccd.note);
   const ready = st && st.token && list.length >= 2;
-  return h('div', { class: 'sect' },
+  return h('div', { class: 'sect', id: 'sect-ccd' },
     h('h3', null, 'COHERENT CHANGE', h('span', null, 'NISAR CCD')),
     !st ? h('div', { class: 'note', style: { padding: '0' } }, 'CHECKING EARTHDATA ACCESS…')
       : !st.token ? h('div', { class: 'note warn', style: { padding: '0 0 6px' } }, st.old
         ? 'THE SERVER IS OLDER THAN THIS PAGE: RESTART IT (./RUN.SH) TO USE CCD.'
         : 'CCD READS NISAR SLC PRODUCTS, WHICH NEED A FREE NASA EARTHDATA LOGIN. CREATE A TOKEN AT URS.EARTHDATA.NASA.GOV (GENERATE TOKEN), SET IT AS EARTHDATA_TOKEN AND RESTART THE SERVER (SEE README).') : null,
     ccd.searching ? h('div', { class: 'note', style: { padding: '0' } }, 'FINDING NISAR SLC SCENES…')
-      : ccd.searchErr ? h('div', { class: 'note err', style: { padding: '0' } }, `SCENE SEARCH FAILED: ${ccd.searchErr}`.toUpperCase())
+      : ccd.searchErr ? h('div', { class: 'note err', style: { padding: '0' } }, `SCENE SEARCH FAILED: ${ccd.searchErr}`.toUpperCase(),
+        h('button', { onclick: () => { ccd.searchKey = null; rerender(); } }, 'RETRY'))
         : !gs.length ? h('div', { class: 'note', style: { padding: '0' } }, 'NO NISAR SLC SCENES IN THIS WINDOW. WIDEN THE LOOKBACK (CCD LOOKS BACK AT LEAST 60 DAYS).')
           : [
             h('div', { class: 'ctl' },

@@ -1,3 +1,4 @@
+import { hosted } from './workspace.js';
 // ADS-B: live aircraft from free community receiver networks, fetched by the local server
 // (adsb.py) for the board's view. Between updates, airborne aircraft are moved along their track
 // once a second, so they glide instead of jumping.
@@ -38,6 +39,42 @@ export const adsb = {
   on: false, trails: false, ground: true, colour: 'type', hidden: new Set(),
   meta: null, error: null, sel: null, follow: false,
 };
+
+const alertKey = 'cheyenne:air-alerts';
+const seenAlerts = new Map();
+try { adsb.alerts = localStorage.getItem(alertKey) === 'on'; } catch {}
+
+export function aircraftAlerts(enabled) {
+  adsb.alerts = enabled;
+  try { localStorage.setItem(alertKey, enabled ? 'on' : 'off'); } catch {}
+  if (!enabled) {
+    for (const card of document.querySelectorAll('#alerts .air')) card.remove();
+  } else if (adsb.on) {
+    showAlerts();
+  } else {
+    setAdsb({ on: true });
+  }
+}
+
+function showAlerts() {
+  if (!adsb.alerts) return;
+  const t = Date.now() / 1000;
+  for (const [key, until] of seenAlerts) if (until <= t) seenAlerts.delete(key);
+  const box = $('#alerts');
+  for (const a of list) {
+    if (!a.e || !a.x || !Number.isFinite(a.t) || t - a.t > 120 || a.t > t + 60) continue;
+    const key = a.x + '/' + a.e;
+    if (seenAlerts.has(key)) continue;
+    seenAlerts.set(key, t + 900);
+    const card = h('button', { class: 'alert air', style: { '--c': 'var(--red)' },
+      onclick: () => { card.remove(); goTo(a); } },
+    h('img', { src: classIcons[a.k], alt: '' }),
+    h('span', { class: 'a-head' }, a.n || a.x), h('span', { class: 'a-body' }, a.e));
+    box.prepend(card);
+    setTimeout(() => card.remove(), 25000);
+    while (box.children.length > 4) box.lastChild.remove();
+  }
+}
 
 let list = [], trails = [], skew = 0, request = 0, refreshTimer = null, tickTimer = null, moveTimer = null, selTrail = [];
 
@@ -192,6 +229,7 @@ async function load() {
     list = res.ac; trails = res.trails || [];
     skew = res.now - Date.now() / 1000;
     adsb.meta = res.meta; adsb.error = null;
+    showAlerts();
     if (adsb.sel) refreshSelected();
   } catch (e) {
     if (mine !== request) return;
@@ -253,7 +291,7 @@ export function setAdsb(patch) {
     list = []; trails = [];
     clearAircraft();
     setData('cy-adsb', []); setData('cy-adsb-trail', []);
-    if (was) fetch('/api/adsb', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"action":"stop"}' }).catch(() => {});
+    if (was && !hosted) fetch('/api/adsb', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"action":"stop"}' }).catch(() => {});
     setLamp('adsb', '');
     adsb.meta = null;
     render();

@@ -168,8 +168,26 @@ async function makeGlMap(region, open, base, onFailure, onLoad, onView, backgrou
       {id:'point', type:'circle', source:'dots', paint:{'circle-color':['get','color'],'circle-radius':4.5,'circle-stroke-width':1,'circle-stroke-color':'#101924'}}
     ]
   };
+  const daylight = {
+    sea:'#afcfd1',lines:'#87b1b5',land:'#fffdf6',coast:'#467c81',
+    stream:'#297b99',seasonal:'#297b99',river:'#297b99',lake:'#297b99','lake-fill':'#afcfd1',
+    border:'#856035',disputed:'#856035'
+  };
+  const day = () => document.documentElement.hasAttribute('data-day');
+  const initialDay = day();
+  const terrain = [];
+  for (const {id,type,paint} of style.layers) {
+    if (!daylight[id]) continue;
+    const key = type+'-color';
+    terrain.push({id,key,night:paint[key]});
+    if (initialDay) paint[key] = daylight[id];
+  }
   const map = new gl.Map({container:'map',style,center:region.center,zoom:4,renderWorldCopies:false,
     attributionControl:false,pixelRatio:Math.min(devicePixelRatio,2),dragRotate:true,touchPitch:true,maxPitch:60});
+  function theme() {
+    const light = day();
+    for (const {id,key,night} of terrain) map.setPaintProperty(id,key,light ? daylight[id] : night);
+  }
   const satellite = glImagery(map,base.imagery);
   map.addControl(new gl.AttributionControl({compact:false}), 'bottom-right');
   map.addControl(new gl.NavigationControl({showCompass:false}), 'top-right');
@@ -266,6 +284,8 @@ async function makeGlMap(region, open, base, onFailure, onLoad, onView, backgrou
   }
   map.on('load', () => {
     onLoad();
+    if (initialDay !== day()) theme();
+    window.addEventListener('cheyenne-theme',theme);
     camera = cameraControls(map,map.getContainer(),() => {
       if (track) fitTrack();
       else fitted = false;
@@ -342,6 +362,7 @@ async function makeGlMap(region, open, base, onFailure, onLoad, onView, backgrou
       if (loaded) names();
     },
     remove() {
+      window.removeEventListener('cheyenne-theme',theme);
       observer.disconnect();
       camera?.remove();
       satellite(false);

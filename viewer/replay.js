@@ -50,7 +50,7 @@ export function searchCoverage(host,node) {
   function details(snapshot,stamp) {
     const rows = snapshot.coverage;
     const box = node('section',undefined,'coverage-detail');
-    box.append(node('h3','Search coverage'),node('p','A search does not guarantee radio reception.'));
+    box.append(node('h3','Search coverage'));
     for (const row of rows) {
       const line = node('p',[row.source,states[row.status],row.count == null ? '' : row.count + ' reports',
         row.time == null ? '' : stamp(row.time)].filter(Boolean).join(' / '));

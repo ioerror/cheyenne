@@ -13,9 +13,9 @@ const { Server } = require('../lib/server');
 const desktop = path.dirname(__dirname);
 const exe = path.join(desktop, 'server-dist', 'cheyenne-server', process.platform === 'win32' ? 'cheyenne-server.exe' : 'cheyenne-server');
 
-function fetchText(url) {
+function fetchText(url, headers = {}) {
   return new Promise((resolve, reject) => {
-    http.get(url, (res) => {
+    http.get(url, { headers }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (d) => { body += d; });
@@ -35,12 +35,15 @@ function fetchText(url) {
   server.onUnexpectedExit = (err) => { unexpected = err; };
   try {
     const url = await server.start(process.env, { readyTimeoutMs: 180000 });
-    const page = await fetchText(url);
+    const headers = { Cookie: server.cookie };
+    const page = await fetchText(url, headers);
     if (page.status !== 200 || !page.body.includes('CHEYENNE')) throw new Error(`the board page did not load (HTTP ${page.status})`);
-    for (const file of ['js/main.js', 'js/desktop.js', 'css/board.css', 'catalog.json', 'vendor/maplibre-gl.js']) {
-      const r = await fetchText(url + file);
+    for (const file of ['js/main.js', 'js/desktop.js', 'css/board.css', 'catalog.json', 'vendor/maplibre-gl.js',
+      'dynamic/world/', 'dynamic/board/ops/', 'dynamic/board/ops.json', 'dynamic/flights/']) {
+      const r = await fetchText(url + file, headers);
       if (r.status !== 200 || !r.body.length) throw new Error(`${file} did not load (HTTP ${r.status})`);
     }
+    if ((await fetchText(url + 'dynamic/world/')).status !== 403) throw new Error('Public map access');
     const api = await fetchText(url + 'api/status');
     if (api.status !== 403) throw new Error(`the API answered a request without the board's cookie (HTTP ${api.status})`);
     if (!fs.existsSync(path.join(dir, 'cache', 'session-token'))) throw new Error('the server did not use the cache folder it was given');

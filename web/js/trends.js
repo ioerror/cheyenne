@@ -335,10 +335,13 @@ function composites(src, year) {
 
 /** The composites to show, ending at `end`, and the same composites of the baseline years before them. */
 export function ndviPlan(srcKey, years, baseYears, end, now = Date.now()) {
-  const src = SOURCES[srcKey], from = end - years * 365.25 * DAY;
+  const until = Math.min(end, now);
+  const src = SOURCES[srcKey], from = until - years * 365.25 * DAY;
   const shown = [];
   // A composite is published once its 16 days are over, so one still running is not asked for.
-  for (let y = new Date(from).getUTCFullYear(); y <= new Date(end).getUTCFullYear(); y++) shown.push(...composites(src, y).filter((c) => c.t >= from && c.t <= end && c.t + PERIOD <= now));
+  for (let y = new Date(from - PERIOD).getUTCFullYear(); y <= new Date(until).getUTCFullYear(); y++) {
+    shown.push(...composites(src, y).filter(c => c.t + PERIOD > from && c.t + PERIOD <= until));
+  }
   if (!shown.length) return { shown, base: [], y0: null, y1: null };
   const y1 = shown[0].year - 1, y0 = Math.max(src.fullFrom, y1 - baseYears + 1);
   const ks = new Set(shown.map((c) => c.k)), base = [];

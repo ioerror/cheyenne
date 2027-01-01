@@ -1,0 +1,12 @@
+{
+  "id": "beijing",
+  "name": "Beijing",
+  "country": "CN",
+  "timezone": "Asia/Shanghai",
+  "center": [116.4074, 39.9042],
+  "languages": ["en", "es"],
+  "bbox": [115.1, 38.6, 118.5, 41.1],
+  "view_bbox": [115.55, 39.36, 117.27, 40.45],
+  "layers": ["aviation", "maritime", "hazards", "imagery"],
+  "feeds": []
+}

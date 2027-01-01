@@ -1,0 +1,12 @@
+{
+  "id": "dc",
+  "name": "Washington DC",
+  "country": "US",
+  "timezone": "America/New_York",
+  "center": [-77.0369, 38.9072],
+  "languages": ["en", "es"],
+  "bbox": [-78.47, 37.9, -75.5, 39.87],
+  "view_bbox": [-77.84, 38.44, -76.23, 39.37],
+  "layers": ["aviation", "maritime", "hazards", "imagery"],
+  "feeds": []
+}

@@ -13,10 +13,11 @@
 import { $, h, toast } from './util.js';
 import * as store from './invstore.js';
 import { openExport } from './invexport.js';
+import { caseTools } from './invcases.js';
 
 const CW = 280, HEAD_H = 28, IMG_H = 158, TEXT_H = 86, CH = HEAD_H + IMG_H + TEXT_H;   // a card on the line
 const GX = 48, GY = 48, LEAD = 30;                                                     // gaps, and the line's run-in and run-out
-const KINDS = { card: 'SHARE CARD', graph: 'GRAPH', timelapse: 'TIME-LAPSE' };
+const KINDS = { case: 'CASE', card: 'SHARE CARD', graph: 'GRAPH', timelapse: 'TIME-LAPSE' };
 const SVG = 'http://www.w3.org/2000/svg';
 
 let cur = null;                  // { inv, traces: Map(id -> trace) }: the investigation that is open
@@ -87,14 +88,19 @@ async function thumbOf(blob) {
  * Adds a picture to the open investigation as a trace: { kind, title, detail, blob } (or a
  * canvas in place of the blob). It lands in the tray, not yet on the line. Returns the trace.
  */
-export async function addTrace({ kind = 'card', title = 'TRACE', detail = '', blob = null, canvas = null }) {
+export async function addTrace({ kind = 'card', title = 'TRACE', detail = '', blob = null, canvas = null, record }, expected = null) {
   if (!blob && canvas) blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
   if (!blob) throw new Error('nothing to add');
   await ensure();
-  const t = { id: store.uid(), inv: cur.inv.id, kind, title: String(title).slice(0, 80), detail: String(detail).slice(0, 160), text: '', added: Date.now(), ...(await thumbOf(blob)) };
+  const image = await thumbOf(blob);
+  if (expected && expected !== cur) throw Error('Open the same investigation.');
+  const owner = cur;
+  const t = { id: store.uid(), inv: cur.inv.id, kind, title: String(title).slice(0, 80), detail: String(detail).slice(0, 160), text: '', added: Date.now(), ...image };
+  if (record) t.record = record;
   await store.addTrace(t, blob);
-  await store.putInvestigation(cur.inv);                     // newest first in the picker
-  cur.traces.set(t.id, t);
+  if (owner !== cur) return t;
+  await store.putInvestigation(owner.inv);
+  owner.traces.set(t.id, t);
   const isOpen = root && !root.hidden;
   toast(`ADDED TO “${cur.inv.title.toUpperCase()}”${isOpen || resume ? '' : ': OPEN INVESTIGATIONS TO PLACE IT'}`, false, 4000);
   if (isOpen) renderTray();
@@ -364,6 +370,7 @@ function render() {
       h('input', { class: 'inv-title', type: 'text', value: inv.title, maxlength: 80, placeholder: 'INVESTIGATION TITLE', 'aria-label': 'Investigation title',
         oninput: (e) => { inv.title = e.target.value; saveInv(); const o = pick.querySelector('option:checked'); if (o) o.textContent = (inv.title || 'UNTITLED').toUpperCase(); } }),
       byline()),
+    caseTools(cur, addTrace),
     h('section', { class: 'inv-block' },
       h('label', { for: 'inv-question' }, 'THE QUESTION'),
       h('textarea', { id: 'inv-question', maxlength: 400, rows: 2, placeholder: 'WHAT IS THIS INVESTIGATION TRYING TO FIND OUT?', oninput: (e) => { inv.question = e.target.value; saveInv(); } }, inv.question || '')),

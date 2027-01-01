@@ -1,14 +1,18 @@
 import argparse
+from datetime import date
 from html import escape
 from http.client import HTTPException
 import json
 from pathlib import Path
 import re
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from sitrep import orbits
+from sitrep.products import _read
 from sitrep.publish import check_output, install
 from sitrep.regions import identifier, point
 from sitrep.store import digest, encode
@@ -56,6 +60,13 @@ def reports(output):
 
 
 def coastline(land):
+    if land is None:
+        return dict(type='MultiPolygon', coordinates=[])
+    if land.suffix == '.geojson':
+        from sitrep.products import _read
+        from sitrep.regions import read_boundary
+        return read_boundary(json.loads(_read(land, 16 * 1024 * 1024)))
+
     import shapefile
     from shapely import get_parts, union_all
     from shapely.geometry import shape
@@ -94,8 +105,8 @@ def assets():
     vendor = board / 'vendor'
     for name in ('globe', 'basemap', 'state', 'meteo', 'schedule', 'util', 'maritime-registration'):
         yield board / 'js' / (name + '.js')
-    for name in ('world.css', 'world.js', 'world-area.js', 'world-clouds.js', 'world-imagery.js', 'world-borders.js', 'perspective.js', 'traffic.js', 'i18n.js', 'track.js', 'inspect.js', 'inspect.css',
-                 'nearby.js', 'nearby.css', 'orbits.js', 'orbits.css'):
+    for name in ('world.css', 'theme.js', 'quiet.js', 'dashboard.js', 'infrastructure.js', 'cases.js', 'vessels.js', 'weather.js', 'density.js', 'compare-map.js', 'coverage-grid.js', 'areas.js', 'changes.js', 'timeline.js', 'atlas.js', 'theme.css', 'world.js', 'explore.css', 'explore.js', 'world-area.js', 'world-clouds.js', 'world-imagery.js', 'world-borders.js', 'perspective.js', 'traffic.js', 'i18n.js', 'track.js', 'inspect.js', 'inspect.css',
+                 'nearby.js', 'nearby.css', 'orbits.js', 'orbits.css', 'sky.js', 'sky.css', 'space.js'):
         yield ROOT / 'viewer' / name
     yield board / 'css/board.css'
     for name in ('maplibre-gl.js', 'maplibre-gl.css', 'licenses/maplibre-gl-js.txt',
@@ -106,7 +117,138 @@ def assets():
     yield from (vendor / 'fonts').glob('*.woff2')
 
 
-def build(output, land, borders=False, satellite=False, infrared=False):
+ACTIVE_BYTES = 8 * 1024 * 1024
+
+
+def active_catalog(rows, fetched):
+    if type(fetched) is not int or not 0 < fetched <= time.time() + 300:
+        raise ValueError('Check the orbit file time.')
+    catalog = {}
+    for row in rows:
+        code = row['norad']
+        if code == '00000' or code in catalog or len(catalog) >= 25000:
+            raise ValueError('Use at most 25000 different satellites.')
+        catalog[code] = dict(row, catalog='active', fetched=fetched)
+    data = encode(list(catalog.values())).encode('ascii')
+    if not catalog or len(data) > ACTIVE_BYTES:
+        raise ValueError('Use a nonempty satellite catalog of at most 8 MiB.')
+    return data
+
+
+def orbit_group(path, output):
+    path = path.absolute()
+    if path != path.resolve(strict=True) or path.is_relative_to(output.resolve()):
+        raise ValueError('Keep the satellite list outside the site and remove links.')
+    return group_attributes(json.loads(_read(path, 4096)))
+
+
+def group_attributes(group):
+    if not isinstance(group, dict) or set(group) != {'label', 'ids'}:
+        raise ValueError('Supply a group label and satellite IDs.')
+    label, ids = group['label'], group['ids']
+    if not isinstance(label, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 .&()-]{0,29}', label):
+        raise ValueError('Use a short group label.')
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= 64
+            or any(type(i) is not int or not 1 <= i <= 339999 for i in ids) or len(set(ids)) != len(ids)):
+        raise ValueError('Use 1 to 64 different NORAD numbers.')
+    return f'data-orbit-label="{escape(label)}" data-orbit-picks="{",".join(map(str, sorted(ids)))}"'
+
+
+def orbit_states(directory, output):
+    directory = directory.absolute()
+    if directory.resolve(strict=True) != directory or directory.is_relative_to(output.resolve()):
+        raise ValueError('Keep the GCAT files outside the site and remove links.')
+
+    def table(name, fields):
+        lines = iter(_read(directory / name, ACTIVE_BYTES).decode('utf-8').splitlines())
+        columns = next(lines, '').split('\t')
+        stamp = next(lines, '').split()
+        if (len(stamp) < 5 or stamp[:2] != ['#', 'Updated'] or len(set(columns)) != len(columns)
+                or not set(fields).issubset(columns)):
+            raise ValueError('Check the GCAT table header.')
+        month = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split().index(stamp[3]) + 1
+        indices = [columns.index(key) for key in fields]
+
+        def rows():
+            for line in lines:
+                parts = line.split('\t')
+                if len(parts) != len(columns):
+                    raise ValueError('Check the GCAT table columns.')
+                yield [parts[i].strip() for i in indices]
+
+        return date(int(stamp[2]), month, int(stamp[4])).isoformat(), rows()
+
+    _, orgs = table('orgs.tsv', ['#Code', 'ShortEName', 'ShortName'])
+    names = {}
+    for code, short, local in orgs:
+        if code in names:
+            raise ValueError('Check the GCAT organization codes.')
+        names[code] = local if short == '-' else short
+    stamp, records = table('active.tsv', ['#JCAT', 'Piece', 'OwnState', 'Owner', 'Class'])
+    groups, seen = {}, set()
+    for code, piece, state, owner, sector in records:
+        if not re.fullmatch(r'S[0-9]{5,6}', code) or not re.fullmatch(r'[0-9]{4}-[0-9]{3}[A-Z]{1,3}', piece):
+            continue
+        number = int(code[1:])
+        if not 1 <= number <= 339999 or number in seen or len(seen) >= 25000:
+            raise ValueError('Check the GCAT satellite numbers.')
+        seen.add(number)
+        if not 1957 <= int(piece[:4]) <= 2056:
+            continue
+        labels = (names.get(state), names.get(owner))
+        if not all(name and name != '-' and name.isprintable() and len(name) <= 80 for name in labels):
+            continue
+        if not re.fullmatch(r'[ABCD]{1,2}', sector):
+            sector = '-'
+        key = orbits.ALPHA5[number // 10000] + code[-4:] + piece[2:4] + piece[5:]
+        groups.setdefault((*labels, sector), []).append(key)
+    if not groups:
+        raise ValueError('Select a GCAT table with satellite owners.')
+    return dict(date=stamp, groups=[[*group, ids] for group, ids in sorted(groups.items())])
+
+
+def place_index(output, entries):
+    names = set()
+    for _, slug, *_ in entries:
+        base = output / slug
+        latest = json.loads((base / 'data/latest.json').read_bytes())
+        folder = latest.get('assets', '')
+        if not re.fullmatch('assets/[0-9a-f]{16}/', folder):
+            continue
+        path = base / folder / 'land.geojson'
+        if not path.is_file() or path.absolute() != path.resolve():
+            continue
+        data = json.loads(_read(path, 64 * 1024 * 1024))
+        for feature in data.get('features', []):
+            geometry = feature.get('geometry') or {}
+            name = (feature.get('properties') or {}).get('name')
+            if geometry.get('type') == 'Point' and isinstance(name, str) and 0 < len(name) <= 120:
+                names.add((name, tuple(point(geometry['coordinates']))))
+    return sorted(names)
+
+
+def atlas_data(kind, raw):
+    if kind == 'weather':
+        from tools.prepare_weather import validate
+    elif kind == 'infrastructure':
+        from tools.prepare_infrastructure import validate
+    else:
+        raise ValueError('Select a map layer.')
+    data = validate(json.loads(raw))
+    return encode(data).encode('ascii')
+
+
+def add_layer(page, folder, kind, source):
+    path = source.absolute()
+    if path != path.resolve(strict=True) or path.is_relative_to(folder.parent.resolve()):
+        raise ValueError('Keep the layer file outside the site and remove links.')
+    raw = atlas_data(kind, _read(path, 5 * 1024 * 1024))
+    install(folder / (kind + '.json'), raw)
+    return page.replace('id="map"', f'id="map" data-{kind}="{digest(raw)}"')
+
+
+def build(output, land, borders=False, satellite=False, infrared=False, active_orbits=None, orbit_picks=None,
+          gcat=None, orbit_records=None, weather=None, infrastructure=None):
     check_output(output)
     index = output / 'index.html'
     if index.is_symlink() or (index.exists() and b'content="Cheyenne world"' not in index.read_bytes()):
@@ -118,9 +260,22 @@ def build(output, land, borders=False, satellite=False, infrared=False):
     if folder.is_symlink() or (folder / 'index.html').exists():
         raise ValueError('Use a separate directory for the world assets.')
     page = render(entries)
+    if orbit_picks is not None:
+        page = page.replace('id="map"', 'id="map" ' + orbit_group(orbit_picks, output))
+    if gcat is not None:
+        states = escape(encode(orbit_states(gcat, output)))
+        page = page.replace('id="map"', f'id="map" data-orbit-states="{states}"')
+    if orbit_records is not None:
+        from tools.orbit_records import collect
+        records = collect(orbit_records, output)
+        install(folder / 'records.json', records)
+        page = page.replace('id="map"', f'id="map" data-orbit-records="{digest(records)}"')
+    if weather is not None:
+        page = add_layer(page, folder, 'weather', weather)
+    if infrastructure is not None:
+        page = add_layer(page, folder, 'infrastructure', infrastructure)
     if infrared:
         import common
-        import time
         from tools.world_clouds import FRAMES, current, refresh
         cache = Path(common.CACHE) / 'sitrep/earth'
         satellite = True
@@ -142,7 +297,19 @@ def build(output, land, borders=False, satellite=False, infrared=False):
         from tools.world_borders import political_map
         install(folder / 'borders.geojson', encode(political_map(land.parent)).encode('ascii'))
         page = page.replace('id="map"', 'id="map" data-borders')
-    install(folder / 'land.geojson', encode(coastline(land)).encode('ascii'))
+    if active_orbits is not None:
+        path = active_orbits.absolute()
+        if path != path.resolve(strict=True) or path.is_relative_to(output.resolve()):
+            raise ValueError('Keep the GP file outside the site and remove links.')
+        fetched = int(path.stat().st_mtime)
+        data = active_catalog(orbits._csv(_read(path, ACTIVE_BYTES)), fetched)
+        install(folder / 'active.txt', data)
+        page = page.replace('id="map"', 'id="map" data-active-orbits')
+    globe = coastline(land)
+    places = place_index(output, entries)
+    if places:
+        globe['places'] = places
+    install(folder / 'land.geojson', encode(globe).encode('ascii'))
     for path in assets():
         install(folder / path.name, path.read_bytes())
     install(index, page.encode('ascii', errors='xmlcharrefreplace'))
@@ -156,9 +323,16 @@ def main():
     parser.add_argument('--borders', action='store_true')
     parser.add_argument('--satellite', action='store_true')
     parser.add_argument('--infrared', action='store_true')
+    parser.add_argument('--active-orbits', type=Path, help='Use a local CelesTrak GP CSV file.')
+    parser.add_argument('--orbit-picks', type=Path, help='Highlight a group of satellites by NORAD number.')
+    parser.add_argument('--gcat', type=Path, help='Read active.tsv and orgs.tsv from a local GCAT directory.')
+    parser.add_argument('--orbit-records', type=Path, help='Read the local satellite record directory.')
+    parser.add_argument('--weather', type=Path, help='Add a local NOAA weather file.')
+    parser.add_argument('--infrastructure', type=Path, help='Add a local infrastructure GeoJSON file.')
     args = parser.parse_args()
     try:
-        print(build(args.output, args.land, args.borders, args.satellite, args.infrared))
+        print(build(args.output, args.land, args.borders, args.satellite, args.infrared,
+                    args.active_orbits, args.orbit_picks, args.gcat, args.orbit_records, args.weather, args.infrastructure))
     except ImportError:
         parser.error('Install pyshp and Shapely. Install Pillow for images.')
     except (OSError, ValueError, HTTPException) as error:

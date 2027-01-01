@@ -84,16 +84,51 @@ def test_compact_map_controls(site, suffix):
 
 
 @pytest.mark.browser
+def test_region_theme_keeps_camera(site):
+    api = pytest.importorskip('playwright.sync_api')
+    errors = []
+    with api.sync_playwright() as pw, pw.chromium.launch(args=['--enable-unsafe-swiftshader']) as browser:
+        page = compact_page(browser, *site, '', errors)
+        page.evaluate("""() => {
+            const proto = maplibregl.Map.prototype;
+            const set = proto.setPaintProperty;
+            proto.setPaintProperty = function(...args) {
+                window.terrain = this;
+                return set.apply(this, args);
+            };
+        }""")
+        page.locator('#region-theme').tap()
+        page.wait_for_function('window.terrain && !terrain.isMoving()')
+        day = page.evaluate("terrain.getPaintProperty('land','fill-color')")
+        camera = '() => [terrain.getCenter().toArray(),terrain.getZoom(),terrain.getPitch()]'
+        before = page.evaluate(camera)
+        page.locator('#region-theme').tap()
+        assert page.evaluate("terrain.getPaintProperty('land','fill-color')") != day
+        assert page.evaluate(camera) == before
+        page.locator('#map-toggle').tap()
+        page.locator('#region-theme').tap()
+        page.locator('#map-toggle').tap()
+        page.locator('.maplibregl-canvas').dispatch_event('webglcontextlost')
+        page.locator('.simple-map').wait_for()
+        assert page.locator('html').get_attribute('data-day') is not None
+        assert not errors
+
+
+@pytest.mark.browser
 def test_compact_map_screen_sizes(site):
     api = pytest.importorskip('playwright.sync_api')
     errors = []
     with api.sync_playwright() as pw:
         browser = pw.chromium.launch()
         page = compact_page(browser, *site, '?simple', errors)
+        assert page.locator('#map .vehicle').first.evaluate('''marker =>
+            marker.offsetWidth >= 40 && marker.offsetHeight >= 40 &&
+            marker.querySelector('svg').clientWidth <= 23''')
+        api.expect(page.locator('#world')).to_be_hidden()
         toggle = page.locator('#map-toggle')
         for width, height in ((320, 568), (844, 390), (390, 750)):
             page.set_viewport_size(dict(width=width, height=height))
-            for selector in ('#map-toggle', '#layers', '#fit', '#craft', '#expand', '#stats-toggle', '#periods'):
+            for selector in ('#map-toggle', '#region-theme', '#layers', '#fit', '#craft', '#expand', '#stats-toggle', '#periods'):
                 control = page.locator(selector)
                 api.expect(control).to_be_visible()
                 api.expect(control).to_be_in_viewport(ratio=1)
@@ -193,3 +228,42 @@ def test_statistics_keep_old_positions_separate(site, suffix):
         api.expect(stats_switch).not_to_be_checked()
         assert not errors
         browser.close()
+
+
+@pytest.mark.browser
+def test_world_return(site, monkeypatch):
+    from functools import partial
+    from sitrep.publish import export
+
+    api = pytest.importorskip('playwright.sync_api')
+    directory, url = site
+    monkeypatch.setattr('test_sitrep_site.export', partial(export, world=True))
+    region = directory / 'xx'
+    now, report = saved_site(region)
+    report['region'].update(view_bbox=[-83, 22, -81.4, 23.9], name='A long region name')
+    (directory / 'index.html').write_text('World')
+    with api.sync_playwright() as pw, pw.chromium.launch() as browser:
+        errors = []
+        page = compact_page(browser, region, url + 'xx/', '?simple', errors, (now, report))
+        world = page.locator('#world')
+        for width in (390, 320, 366):
+            page.set_viewport_size(dict(width=width, height=670))
+            for label in ('World', 'Mundo'):
+                api.expect(world).to_have_text(label)
+                api.expect(world).to_be_in_viewport(ratio=1)
+                assert world.locator('span').bounding_box()['width'] > 24
+                assert world.bounding_box()['width'] >= 44
+                api.expect(page.locator('#map-toggle')).to_be_in_viewport(ratio=1)
+                theme = page.locator('#region-theme')
+                api.expect(theme).to_be_in_viewport(ratio=1)
+                api.expect(theme).to_have_accessible_name('Use day theme' if label == 'World' else 'Usar tema claro')
+                assert page.locator('#region').bounding_box()['width'] >= 32
+                assert page.locator('#area').evaluate('el => el.scrollWidth <= el.clientWidth')
+                page.locator('#layers').tap()
+                page.locator('#lang').tap()
+                page.locator('#layers').tap()
+        page.locator('#map-toggle').tap()
+        api.expect(world).to_be_visible()
+        world.tap()
+        api.expect(page).to_have_url(url + '?simple')
+        assert not errors

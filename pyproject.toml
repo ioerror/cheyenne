@@ -40,6 +40,7 @@ lint = { shell = "python -m pyflakes *.py tests" }
 unit = "python -m pytest -p no:cacheprovider -m 'not browser' -q"
 test = ["lint", "unit"]
 browser = "python -m pytest -p no:cacheprovider -m browser -q"
+phone = "python tools/build_phone.py"
 desktop-test = { cmd = "npm test", cwd = "desktop" }
 desktop = { shell = "npm ci && npm test && npm run build:server && node scripts/smoke-server.js && npx electron-builder --publish never", cwd = "desktop", env = { CHEYENNE_BUILD_PYTHON = "python" } }
 prepare-map = "python tools/prepare_map.py --region ${REGION:-jamaica}"
@@ -54,3 +55,35 @@ static = ["regional", "world"]
 accounts = "python tools/serve_world.py --accounts private/reader/accounts.json --init-accounts"
 serve = "python tools/serve_world.py --root dist/world --accounts private/reader/accounts.json --cert private/reader/cert.pem --key private/reader/key.pem --bind ${BOARD_BIND:-127.0.0.1}"
 deploy = "python tools/sync_world.py --source dist/world --host=${HOST} --path=${DEST}"
+
+[tool.briefcase]
+project_name = "Cheyenne"
+bundle = "org.cheyenne"
+
+[tool.briefcase.app.cheyenne_phone]
+formal_name = "Cheyenne"
+sources = ["build/mobile/src/cheyenne_phone"]
+requires = ["tzdata==2026.6", "websockets==15.0.1", "certifi==2026.11.20"]
+
+[tool.briefcase.app.cheyenne_phone.android]
+requires = ["toga-android==0.6.0"]
+version_code = 1
+base_theme = "Theme.Material3.DayNight"
+build_gradle_dependencies = [
+    "androidx.activity:activity:1.10.1",
+    "androidx.webkit:webkit:1.15.0",
+    "com.google.android.material:material:1.12.0",
+]
+build_gradle_extra_content = '''
+chaquopy.defaultConfig.staticProxy("toga_android.widgets.internal.webview")
+chaquopy.defaultConfig.staticProxy("cheyenne_phone._renderer")
+chaquopy.defaultConfig.extractPackages("cheyenne_phone")
+'''
+
+[tool.briefcase.app.cheyenne_phone.iOS]
+requires = ["toga-iOS==0.6.0"]
+min_os_version = "17.0"
+
+[tool.briefcase.app.cheyenne_phone.macOS]
+requires = ["toga-cocoa==0.6.0"]
+universal_build = false

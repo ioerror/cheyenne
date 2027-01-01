@@ -2,6 +2,7 @@
 // that operators publish (see ground.py); clicking a camera plays it in a floating viewer, or in
 // a page of its own (cam.html). Video and images load straight from each operator.
 
+import { hosted, providers, toggleProviders } from './workspace.js';
 import { emit, on, clock } from './state.js';
 import { anchor, makeMovable } from './tether.js';
 import { map, setData } from './globe.js';
@@ -200,10 +201,18 @@ function renderViewer(cam) {
       media, ctl, statusEl,
       clock.live ? '' : h('div', { class: 'cv-status warn' }, 'CAMERAS ARE LIVE ONLY: THIS SHOWS NOW, NOT THE BOARD TIME.'),
       h('div', { class: 'cv-actions' },
-        h('button', { class: 'primary', title: 'Open this camera in a page of its own', onclick: () => window.open(`cam.html#${encodeURIComponent(cam.id)}`, '_blank', 'noopener') }, 'OPEN IN NEW TAB'),
+        h('button', { class: 'primary', onclick: () => {
+          const id = encodeURIComponent(cam.id);
+          if (hosted) location.assign(`cam.html${providers ? '?online=1' : ''}#${id}`);
+          else window.open(`cam.html#${id}`, '_blank', 'noopener');
+        } }, hosted ? 'FULL PAGE' : 'OPEN IN NEW TAB'),
         h('button', { title: 'Centre the globe on this camera', onclick: () => map.easeTo({ center: [cam.lon, cam.lat], zoom: Math.max(map.getZoom(), 11) }) }, 'CENTRE'),
         h('a', { href: cam.home, target: '_blank', rel: 'noopener noreferrer', title: `${cam.source}: the operator's own camera page` }, 'OPERATOR SITE')),
       h('div', { class: 'cv-foot' }, `${fmtPos([cam.lon, cam.lat], 4)}  ·  ${cam.credit}  ·  ${cam.licence}`)));
+  if (!providers) {
+    media.replaceChildren(h('button', { onclick: toggleProviders }, 'Enable public sources'));
+    return;
+  }
   const paintStatus = (text, level) => { statusEl.textContent = text; statusEl.className = `cv-status ${level || ''}`.trim(); };
   let paintCtl = () => {};
   const player = mountPlayer(media, cam, paintStatus, () => paintCtl());

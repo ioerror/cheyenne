@@ -1,10 +1,12 @@
 // Boot sequence and wiring.
 
+import { hosted, providers, boardContext } from './workspace.js';
+import { initAnalysis } from './analysis.js';
 import { S, on, emit, clock } from './state.js';
 import { initGlobe, map } from './globe.js';
 import { loadFleet, fleet } from './tracker.js';
 import { startLoop, invalidate, plotFootprints, plotHighlights, plotAOI } from './board.js';
-import { initMission, setActive, setTarget } from './mission.js';
+import { initMission, setActive, setTarget, setTargetArea } from './mission.js';
 import { initTimeline } from './timeline.js';
 import { initUI } from './ui.js';
 import { initFirms, setFirms, firms } from './firms.js';
@@ -43,7 +45,10 @@ import { getJSON, toast } from './util.js';
 function ringOf(text) {
   if (!text) return null;
   const pts = text.split(';').map((p) => p.split(',').map(Number));
-  if (pts.length < 4 || !pts.every((p) => p.length === 2 && p.every(Number.isFinite))) return null;
+  if (pts.length < 4 || pts.length > 2000 ||
+      !pts.every(([x, y, ...extra]) => !extra.length && Math.abs(x) <= 540 && Math.abs(y) <= 90)) return null;
+  const first = pts[0], last = pts[pts.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) pts.push(first);
   return pts;
 }
 
@@ -52,7 +57,11 @@ function readHash() {
   const nums = (k, n) => {
     if (!q.get(k)) return null;
     const v = q.get(k).split(',').map(Number);
-    return v.length === n && v.every(Number.isFinite) ? v : null;
+    if (v.length !== n || !v.every(Number.isFinite)) return null;
+    if (k === 'tgt') return Math.abs(v[0]) <= 180 && Math.abs(v[1]) <= 90 ? v : null;
+    if (k === 'll') return Math.abs(v[0]) <= 90 && Math.abs(v[1]) <= 540 ? v : null;
+    if (k === 'z') return [Math.max(0, Math.min(17, v[0]))];
+    return v[0] >= 0 && v[0] <= 365 ? v : null;
   };
   const day = (k) => (/^\d{4}-\d{2}-\d{2}$/.test(q.get(k) || '') ? q.get(k) : null);
   return {
@@ -61,12 +70,16 @@ function readHash() {
   };
 }
 
+const context = boardContext(location.hash);
 let hashTimer = null;
 function writeHash() {
   clearTimeout(hashTimer);
   hashTimer = setTimeout(() => {
     const c = map.getCenter();
     const q = new URLSearchParams();
+    if (context.back) q.set('back', context.back);
+    if (context.item) q.set('item', context.item);
+    if (!clock.live) q.set('at', Math.floor(clock.now() / 1000));
     q.set('ll', `${c.lat.toFixed(4)},${c.lng.toFixed(4)}`);
     q.set('z', map.getZoom().toFixed(2));
     if (S.active) q.set('c', S.active);
@@ -101,14 +114,26 @@ async function boot() {
   if (hash.ahead) S.futureDays = hash.ahead[0];
   if (hash.from && hash.to) { S.custom = true; S.from = hash.from; S.to = hash.to; }
 
+  const phone = document.documentElement.hasAttribute('data-phone') && await import('./phone.js');
+  const offline = phone && !(await phone.online);
+  let land;
+  if (!providers || offline) {
+    land = await getJSON('/dynamic/world/world-assets/land.geojson').catch(() => ({type: 'MultiPolygon', coordinates: []}));
+    for (const button of document.querySelectorAll('button[id^=btn-base-]')) button.disabled = true;
+    if (offline) bootLine('OFFLINE / ENABLE LIVE DATA IN OPTIONS');
+  }
   bootLine('RAISING BOARD: VECTOR BASEMAP, GLOBE PROJECTION');
-  bootLine('ACQUIRING ORBITAL ELEMENTS FROM CELESTRAK');
-  setLamp('orbit', 'busy');
+  if (!offline) {
+    bootLine('ACQUIRING ORBITAL ELEMENTS FROM CELESTRAK');
+    setLamp('orbit', 'busy');
+  }
   const [, fleetResult] = await Promise.all([
-    initGlobe(hash.ll ? { lat: hash.ll[0], lon: hash.ll[1], zoom: hash.z ? hash.z[0] : 5 } : null),
-    loadFleet().then(() => null, (e) => e),
+    initGlobe(hash.ll ? { lat: hash.ll[0], lon: hash.ll[1], zoom: hash.z ? hash.z[0] : 5 } : null, land, true),
+    !offline && loadFleet().then(() => null, (e) => e),
   ]);
-  if (fleetResult) {
+  if (offline) {
+    setLamp('orbit', '', 'Live data is off');
+  } else if (fleetResult) {
     bootLine(`ORBITAL ELEMENTS UNAVAILABLE: ${fleetResult.message}`, 'bad');
     setLamp('orbit', 'down', fleetResult.message);
   } else {
@@ -122,7 +147,7 @@ async function boot() {
   initFirms();
   initAis();
   initAdsb();
-  initQuakes();
+  initQuakes(offline);
   initGround();
   initShips();
   initBurns();
@@ -131,7 +156,7 @@ async function boot() {
   initDraw();
   initAnnotations();
   initUI();
-  initIntel();
+  initIntel(offline || hosted);
   initCards();
   initInvestigations({ mapCard: openMapCard });
   initWeather();
@@ -143,6 +168,9 @@ async function boot() {
   initDesktop();
   initTether();
   initGuide();
+  initAnalysis(context);
+  if (context.at) clock.set(context.at * 1000);
+  on('clock', writeHash);
 
   on('results', () => { plotFootprints(); plotHighlights(); });
   on('selected', plotHighlights);
@@ -161,26 +189,27 @@ async function boot() {
 
   startLoop((now) => emit('tick', now));
 
-  if (hash.bm) {
+  if (!offline && providers && hash.bm) {
     const meteo = hash.bm.match(/^(?:meteo|live)(?:-(\w+))?$/);          // "live-" is the old name
     if (meteo) emit('set-basemap', ['meteo', METEO[meteo[1]] ? meteo[1] : undefined]);
     else if (hash.bm === 'imagery' || IMAGERY[hash.bm]) emit('set-basemap', ['imagery', IMAGERY[hash.bm] ? hash.bm : 'esri']);
   }
-  if (hash.fire) {
+  if (!offline && hash.fire) {
     const [win, src] = hash.fire.split('-');
     if (['24h', '48h', '7d'].includes(win)) setFirms({ on: true, win, src: ['viirs', 'modis'].includes(src) ? src : 'all' });
   }
-  if (hash.eq) {
+  if (!offline && hash.eq) {
     const [win, min] = hash.eq.split('-');
     setQuakes({ on: true, win: ['hour', 'day', 'week', 'month'].includes(win) ? win : 'day', min: ['all', '2.5', '4.5'].includes(min) ? min : '2.5' });
   }
-  if (hash.cam) setCams({ on: true, show: ['all', 'video', 'live'].includes(hash.cam) ? hash.cam : 'all' });
-  if (hash.air) setAdsb({ on: true, trails: hash.air.includes('t'), colour: hash.air.includes('a') ? 'alt' : 'type', ground: !hash.air.includes('g') });
-  if (hash.ais) setAis({ on: true, ships: hash.ais.includes('s'), cov: hash.ais.includes('c') });
+  if (!offline && hash.cam) setCams({ on: true, show: ['all', 'video', 'live'].includes(hash.cam) ? hash.cam : 'all' });
+  if (!offline && hash.air) setAdsb({ on: true, trails: hash.air.includes('t'), colour: hash.air.includes('a') ? 'alt' : 'type', ground: !hash.air.includes('g') });
+  if (!offline && hash.ais) setAis({ on: true, ships: hash.ais.includes('s'), cov: hash.ais.includes('c') });
   if (hash.tgt) { S.target = hash.tgt; S.aoiMode = 'target'; if (hash.area) S.targetArea = hash.area; emit('aoi'); }
+  else if (hash.area) setTargetArea(hash.area);
   if (hash.c && S.cons.has(hash.c)) setActive(hash.c);
 
-  bootLine('BOARD LIVE', 'ok');
+  bootLine(offline ? 'BOARD OFFLINE' : 'BOARD LIVE', 'ok');
   setTimeout(bootDone, fleetResult ? 1800 : 500);
   if (fleetResult) toast('NO ORBITAL ELEMENTS: SATELLITE PLOTS OFFLINE', true, 6000);
 

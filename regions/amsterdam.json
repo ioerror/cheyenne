@@ -1,0 +1,12 @@
+{
+  "id": "amsterdam",
+  "name": "Amsterdam",
+  "country": "NL",
+  "timezone": "Europe/Amsterdam",
+  "center": [4.9041, 52.3676],
+  "languages": ["en", "es"],
+  "bbox": [3.4, 51.48, 6.45, 53.35],
+  "view_bbox": [3.91, 51.87, 5.9, 52.87],
+  "layers": ["aviation", "maritime", "hazards", "imagery"],
+  "feeds": []
+}

@@ -272,4 +272,8 @@ def test_mixed_traffic_group(site):
         api.expect(marker).to_have_attribute('aria-label', re.compile('Stale position / 1/2'))
         marker.tap()
         api.expect(page.locator('#detail .stale-tag')).to_have_count(1)
+        key = page.locator('#detail .symbol-key')
+        api.expect(key.locator('.group-symbol')).to_have_text('2')
+        api.expect(key.locator('.clock-symbol')).to_have_text('1')
+        api.expect(key).to_contain_text('Stale position')
         browser.close()

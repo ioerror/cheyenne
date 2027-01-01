@@ -5,6 +5,7 @@
 // and forecasts come from its forecast API (national weather-service models); older dates from
 // its archive API (ECMWF ERA5 reanalysis).
 
+import { apiPath } from './workspace.js';
 import { clock } from './state.js';
 import { anchor, makeMovable, release } from './tether.js';
 import { map, setData } from './globe.js';
@@ -48,7 +49,7 @@ const CURRENT = 'temperature_2m,apparent_temperature,relative_humidity_2m,precip
 
 /** Open-Meteo answers errors as { error: true, reason }. */
 async function getJSON(url) {
-  const r = await fetch(url);
+  const r = await fetch(apiPath(url));
   let body = null;
   try { body = await r.json(); } catch { /* not JSON */ }
   if (!r.ok || !body || body.error) throw new Error((body && body.reason) || `HTTP ${r.status}`);

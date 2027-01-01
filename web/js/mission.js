@@ -28,6 +28,7 @@ let busy = false;
 let progress = null;
 let abort = null;
 let aoiStale = false;
+let pendingSection = null;
 let satRefs = new Map();
 const detail = { item: null, itemFor: null, itemErr: null, vizId: null, quality: 'std', opacity: 1 };
 const gibs = { layer: null, date: isoDay(Date.now() - DAY), opacity: 1 };
@@ -41,6 +42,7 @@ const recById = (id) => S.results.find((r) => r.id === id) || (S.rendered.get(id
 export function setActive(cid) {
   if (S.active === cid) return;
   if (abort) abort.abort();
+  pendingSection = null;
   S.active = cid;
   S.results = []; S.resultMeta = {}; S.selected = null; S.hovered = null;
   view = 'main'; tab = 'acquired'; busy = false; aoiStale = false;
@@ -99,11 +101,13 @@ function showMosaic(def, date) {
 }
 
 /** Opens a fleet's panel and brings one of its sections into view. */
-export function revealSection(cid, id) {
+export function revealSection(cid, id, resultTab) {
   setActive(cid);
+  if (resultTab) tab = resultTab;
   if (view !== 'main') { view = 'main'; S.selected = null; }
   render();
   const el = document.getElementById(id);
+  pendingSection = !el && busy ? id : null;
   if (el) el.scrollIntoView({ block: 'start' });
 }
 
@@ -241,10 +245,12 @@ export async function scan() {
   S.resultMeta = meta;
   if (!keepSel) { S.selected = null; view = 'main'; }
   const nAcq = found.filter((r) => r.kind === 'scene').length;
-  if (!nAcq && found.length) tab = 'future';
+  if (!nAcq && found.length && !pendingSection) tab = 'future';
   if (nAcq && !c.plan && !found.some((r) => r.kind !== 'scene')) tab = 'acquired';
   emit('results');
   emit('selected');
+  if (pendingSection && view === 'main') document.getElementById(pendingSection)?.scrollIntoView();
+  pendingSection = null;
 }
 
 // ---------------------------------------------------------------- rendering scenes on the board
@@ -405,7 +411,7 @@ function scanSection(c) {
   const dated = c.archive && c.archive.provider !== 'opendata';     // free releases are listed from all dates
   const rescan = () => scan();
   const today = isoDay(Date.now());
-  return h('div', { class: 'sect' },
+  return h('div', { class: 'sect', id: 'sect-scan' },
     h('h3', null, 'ACQUISITION SCAN', busy ? h('span', { class: 'tag amber', id: 'scan-prog' }, 'SCANNING') : null),
     h('div', { class: 'ctl' },
       h('span', { class: 'k' }, 'AREA'),
@@ -502,7 +508,7 @@ function resultsSection(c) {
         : 'PREDICTED FROM ORBIT AND SWATH GEOMETRY. THIS SENSOR IMAGES CONTINUOUSLY OVER LAND IN DAYLIGHT.'));
     }
   }
-  out.push(h('div', { class: 'results' }, shown.map((r) => resultRow(r, now))));
+  out.push(h('div', { class: 'results', id: 'sect-passes' }, shown.map((r) => resultRow(r, now))));
   return out;
 }
 

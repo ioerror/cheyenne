@@ -8,7 +8,9 @@ closes and the server stops, so no server is ever left running behind a closed a
 Frozen with PyInstaller (see cheyenne-server.spec). Run unfrozen, it finds server.py one folder up.
 """
 
+import argparse
 import os
+from pathlib import Path
 import sys
 import threading
 
@@ -29,7 +31,22 @@ def main():
     if os.environ.get("CHEYENNE_DESKTOP") and sys.stdin is not None:
         threading.Thread(target=_stop_with_parent, name="parent-watch", daemon=True).start()
     import server
-    server.main()
+    secret = os.environ.pop('CHEYENNE_DESKTOP_SESSION', '')
+    if not secret:
+        return server.main()
+    import common
+    from tools import mobile_regions, mobile_server
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--host', choices=['127.0.0.1'], required=True)
+    parser.add_argument('--port', type=int, required=True)
+    args = parser.parse_args()
+    root = mobile_regions.prepare(Path(common.STATE))
+    with mobile_server.PhoneServer(root, args.port) as site:
+        site.secret = secret
+        server.initialize(args.host, 1024, 0.65, False)
+        site.set_online(True)
+        site.serve_forever()
 
 
 if __name__ == "__main__":

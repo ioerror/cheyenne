@@ -1,0 +1,130 @@
+:root{
+  color-scheme:dark;--bg:#0d1621;--panel:#102332f7;--panel-solid:#101d2a;--ink:#72ebd9;
+  --ink-hi:#f0f7fb;--ink-dim:#a6bbc9;--line:#314550;--line-hi:#547182;--amber:#ffbf87;
+  --wash:#193c40;--bar:linear-gradient(110deg,#261822,#14131e 55%);--bar-edge:#45404a
+}
+:root[data-day]{
+  color-scheme:light;--bg:#e3edef;--panel:#faf9f5f7;--panel-solid:#faf9f5;--ink:#086164;
+  --ink-hi:#122f3a;--ink-dim:#49616d;--line:#bccdcc;--line-hi:#618990;--amber:#914118;
+  --wash:#dbece8;--bar:var(--panel-solid);--bar-edge:var(--line)
+}
+body>header,#sky-viewer>header{background:var(--bar);border-bottom-color:var(--bar-edge)}
+body>header .theme-toggle,#sky-viewer header .theme-toggle{
+  display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;order:5;
+  border:0;border-radius:12px;background:transparent;color:var(--ink-dim);
+  cursor:pointer;touch-action:manipulation
+}
+body>header .theme-toggle svg,#sky-viewer header .theme-toggle svg{
+  stroke:currentColor;fill:none;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;width:16px;height:16px
+}
+@media(hover:hover){
+  body>header .theme-toggle:hover,#sky-viewer header .theme-toggle:hover{background:var(--wash);color:var(--ink)}
+}
+.theme-toggle:focus-visible{outline:2px solid var(--ink);outline-offset:-3px}
+[data-day] #map .view-camera,[data-day] :is(.track-card,.track-controls button,.track-card button){
+  background:var(--panel);border-color:var(--line-hi);color:var(--ink-hi)
+}
+[data-day] #map .view-camera button{color:var(--ink-hi)}
+[data-day] #map .view-camera button:is(:hover,:focus-visible),[data-day] #map #view-3d[aria-pressed=true]{background:var(--wash);color:var(--ink);border-color:var(--line)}
+[data-day] #map #view-north span:first-child{background:linear-gradient(90deg,#22414b 50%,#467c81 50%)}
+[data-day] :is(.track-header span,.track-position,.track-history,.symbol-key){color:var(--ink-dim)}
+[data-day] :is(.symbol-key .turn-tag,.symbol-key .clock-symbol){color:var(--amber)}
+[data-day] .symbol-key .anomaly-tag{color:#96253c}
+#topbar #open-sky svg,#topbar #switch-view svg,#sky-viewer header svg,#world svg,#tools :is(#layers,#board) svg,
+#map-toggle svg,#stats-toggle svg,#explore-tools svg,#controls svg,#sky-viewer :is(#sky-scale,#sky-tools) svg{
+  width:16px;height:16px;stroke-width:1.55
+}
+#topbar #switch-view,#topbar #open-sky,#map-toggle,#sky-viewer header :is(#sky-close,#sky-browse){color:var(--ink-dim)}
+#sky-viewer header :is(#sky-close,#sky-browse){background:none;border-color:transparent}
+#sky-viewer header :is(#sky-close,#sky-browse):is(:hover,:focus-visible),#topbar :is(#switch-view,#open-sky):hover{color:var(--ink)}
+#topbar .brand-mark{width:19px;height:19px}
+#explore #destinations .glyph{background:none;color:var(--muted);height:30px;width:30px}
+#explore .destination .glyph svg{width:17px;height:17px}
+#explore .destination>svg{width:14px;height:14px}
+#map #explore-tools :is(a,button),#map #controls button,#sky-viewer #sky-screen #sky-scale button{
+  border:4px solid transparent;background-clip:padding-box;border-radius:14px;
+  padding-inline:6px;box-shadow:none
+}
+#explore-tools #rotate-earth[aria-pressed=true],#controls button.on{border-color:transparent;color:var(--ink)}
+#map #controls button.on{background:var(--wash) padding-box;box-shadow:none}
+#map #controls #world-satellite{border-color:transparent;background-clip:padding-box}
+#map #controls :is(#plus,#minus){font-size:17px;font-weight:500}
+#map #controls button{padding-inline:3px}
+#map #explore-tools #rotate-earth{border-color:transparent;background-clip:padding-box}
+#map #explore-tools :is(a,button):hover{background-clip:padding-box}
+#map #controls{gap:0}
+#explore-tools,#explore-tools #world-actions{gap:0}
+#map .view-camera button{font-size:12px}
+#map #view-north span:first-child{width:12px;height:15px}
+#map .vehicle svg{width:20px;height:20px;filter:drop-shadow(0 1px 1px #00131d)}
+#map .vehicle.grouped svg{width:23px;height:23px;border-width:1px}
+#map .vehicle.circling svg{outline-width:1px}
+#map .vehicle b{font:10px/13px var(--mono);padding:0 3px;top:0;right:0;min-width:15px}
+#map .vehicle.anomaly .anomaly-badge{font:650 10px/14px system-ui;min-width:14px;padding-inline:3px;background:#ffacb9}
+#map .vehicle .turn-badge{width:15px;height:15px;font:650 13px/15px system-ui}
+#map .vehicle-caption{font-weight:550}
+#map .vehicle-caption.cluster{border-radius:10px;font:550 11px/28px system-ui;background-color:#0d1d2bde}
+#sky-layer .sky-pin svg{width:21px;height:21px;stroke-width:1.5}
+#sky-viewer #sky-markers button::before{width:4px;height:4px}
+#sky-viewer #sky-markers [aria-pressed=true]{border:4px solid transparent;background-clip:padding-box;outline-offset:-4px}
+#sky-viewer #sky-markers svg{width:19px;height:19px}
+#sky-viewer #sky-observer svg{width:18px;height:18px}
+#sky-observer{margin:-9px}
+#pins .region-pin span{font-size:12px;line-height:24px;padding-inline:5px;border-radius:7px;box-shadow:none}
+.exploring #pins .place i::before{width:8px;height:8px;border-width:1px;box-shadow:0 0 0 2px #76dedc42}
+.exploring #pins .place span{padding:4px 8px;font-size:11px;box-shadow:0 1px 3px #0003}
+#atlas-panel{
+  position:fixed;inset:auto 0 max(10px,env(safe-area-inset-bottom));margin:auto;z-index:65;
+  width:min(440px,calc(100vw - 20px));max-width:none;max-height:64vh;max-height:64dvh;
+  overflow:auto;overscroll-behavior:contain;color:var(--ink-hi);background:var(--panel-solid);
+  padding:0 12px 12px;border:1px solid var(--line-hi);border-radius:18px;
+  box-shadow:0 6px 26px #04101955;font:14px/1.45 system-ui;text-transform:none;
+  letter-spacing:normal;text-align:left;overflow-wrap:anywhere;box-sizing:border-box
+}
+#atlas-panel:not([open]),#atlas-panel [hidden]{display:none}
+#atlas-panel .atlas-head{
+  position:sticky;top:0;background:var(--panel-solid);display:flex;align-items:center;
+  gap:6px;min-height:54px;margin-bottom:8px;z-index:2;border-bottom:1px solid var(--line)
+}
+#atlas-panel h2{flex:1;min-width:0;font:650 16px/1.25 system-ui;margin:0;color:var(--ink-hi)}
+#atlas-panel :is(p,h3){margin:0;font-size:14px;letter-spacing:normal}
+#atlas-panel small,.atlas-result small{color:var(--ink-dim);font:12px/1.3 system-ui}
+#atlas-panel .atlas-stack{display:flex;flex-direction:column;gap:8px;min-width:0}
+#atlas-panel .atlas-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#atlas-panel .atlas-row>*{flex:1 1 auto}
+#atlas-panel .atlas-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#atlas-panel :is(button,input,select,a,textarea),#layer-list .atlas-open{
+  padding:7px 10px;color:var(--ink-hi);background:var(--panel);border:1px solid var(--line);
+  font:550 14px/1.3 system-ui;min-height:44px;min-width:0;max-width:100%;
+  border-radius:11px;letter-spacing:normal;text-transform:none;white-space:normal;box-sizing:border-box
+}
+#atlas-panel :is(input,textarea,select){font-size:16px}
+#atlas-panel :is(button,a){cursor:pointer;touch-action:manipulation}
+#atlas-panel .atlas-head button{border:0;background:none;color:var(--ink);padding:4px}
+#atlas-panel :is(button[aria-pressed=true],button:active,a:hover){color:var(--ink);background:var(--wash);border-color:var(--ink)}
+#atlas-panel button:disabled{opacity:.55}
+#atlas-panel .atlas-result,#explore .atlas-result{display:flex;flex-direction:column;align-items:start;gap:3px;text-align:left}
+#explore .atlas-result{width:100%;padding:10px 6px;border-bottom:1px solid var(--line);border-radius:0}
+#atlas-pin{position:absolute;z-index:5;transform:translate(-50%,calc(-100% - 6px));max-width:170px;
+  border-radius:9px;padding:5px 9px;background:var(--panel-solid);color:var(--ink-hi);border:1px solid var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:auto;font:600 12px system-ui}
+#world-actions .atlas-open{letter-spacing:1px;padding:0 4px;color:var(--ink-dim)}
+@media(max-width:380px){#map #explore-tools #feed-health{max-width:68px;font-size:10px}}
+@media(min-width:840px){#atlas-panel{margin-left:18px;max-height:72vh}}
+#workspace #map .atlas-replay{top:64px}
+#map .atlas-replay{max-width:calc(100% - 16px);pointer-events:auto}
+html[data-replay-time]:not([data-replay-time="0"]) #map .atlas-replay{z-index:10}
+body.exploring #map.local-view :is(#points,.traffic,#world-limits,.track-overlay,.track-overview,#world-countries){display:block!important}
+#explore .atlas-jump{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+#explore .atlas-jump button{color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:0 10px}
+#explore .atlas-jump #open-region{flex:1;margin:0}
+body.quiet>header,body.quiet :is(#explore,#reports,#explore-tools,#controls,#tools,#facts,#scale,#events,#legend,
+#world-limits,#world-countries,#pins,#area-message,#saved-traffic,#alert,#replay,.atlas-replay,.view-camera,
+.track-card,.track-controls,.maplibregl-ctrl-top-right,.vehicle-caption,.vehicle b,.vehicle .stale-badge,
+.vehicle .turn-badge,.vehicle .anomaly-badge,.vehicle .unknown-badge){display:none!important}
+body.quiet #workspace,body.quiet main#map{position:fixed;inset:0!important;height:100dvh;z-index:10}
+body.quiet #map :is(.city,.country,.map-label,.region-pin){visibility:hidden}
+body.quiet #sky-viewer[open],body.quiet #sky-viewer[open] main{display:block;padding:0}
+body.quiet #sky-screen{position:absolute;inset:0}
+body.quiet #sky-viewer :is(header,#sky-tools,#sky-data,#sky-scale,#sky-drawer,#sky-key,#sky-coordinates,#sky-picks){display:none!important}
+#sky-viewer #sky-quiet{font-size:12px;padding:3px 6px;border:0;background:none;color:var(--dim)}

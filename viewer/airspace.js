@@ -1,11 +1,14 @@
-import {noticeBounds} from './airspace-map.js';
+import {noticeBounds,noticeFeatures} from './airspace-map.js';
 
 const $ = id => document.getElementById(id);
 const periods = row => row.windows?.length ? row.windows : [row];
 const end = w => w.permanent === true && w.ends == null ? Infinity : w.ends;
 const valid = w => Number.isFinite(w.starts) && typeof end(w) === 'number' && end(w) > w.starts;
-const states = ['scheduled','unknownTime','expired','cancelled'];
+const past = ['expired','cancelled','replaced','withdrawn'];
+const states = ['scheduled','unknownTime',...past];
 const type = row => ({tfr:'tfr',notam:'notam',route:'routeNotice',index:'indexNotice'})[row.kind] || 'indexNotice';
+const duration = period => period === 'week' ? 168 : period === 'day' ? 24 : period;
+const restriction = row => row.whole_fir || row.prohibition;
 const isNotice = row => row.kind === 'tfr' || row.kind === 'notam';
 
 function distinct(rows,key) {
@@ -19,12 +22,30 @@ function distinct(rows,key) {
 }
 
 function status(row, time, fresh) {
-  if (row.status === 'cancelled') return 'cancelled';
-  if (!fresh || row.status === 'unknown' || row.kind === 'index') return 'unknownTime';
+  if (past.includes(row.status)) return row.status;
   const times = periods(row);
-  if (!times.every(valid)) return 'unknownTime';
+  if (row.kind === 'index' || !times.every(valid)) return 'unknownTime';
+  if (times.every(w => end(w) <= time)) return 'expired';
+  if (!fresh || row.status === 'unknown') return 'unknownTime';
   if (times.some(w => w.starts <= time && time < end(w))) return 'active';
-  return times.some(w => time < w.starts) ? 'scheduled' : 'expired';
+  return 'scheduled';
+}
+
+function overlapsNotice(row,period,time,noticeDay) {
+  const hours = duration(period);
+  const cap = Number.isFinite(row.ended_at) ? row.ended_at : Infinity;
+  if (['cancelled','replaced','withdrawn'].includes(row.status) && cap === Infinity) return false;
+  return periods(row).some(w => {
+    if (!valid(w)) return false;
+    const stop = Math.min(end(w),cap);
+    if (w.starts >= stop || w.starts > time) return false;
+    if (typeof hours === 'number') return stop > time-hours*3600;
+    const last = Math.min(time,stop-1);
+    const first = Math.max(w.starts,time-8*86400);
+    if (last < first) return false;
+    for (let t=first;t<last;t+=43200) if (noticeDay(t) === period) return true;
+    return noticeDay(last) === period;
+  });
 }
 
 function since(seconds) {
@@ -34,13 +55,13 @@ function since(seconds) {
   return Math.floor(seconds/86400) + 'd';
 }
 
-export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,button,link,popup,showSources,updateHealth,selectReport,extraShips,shipSummary,getMap,showMap}) {
+export function airspace({clock = () => Math.floor(Date.now()/1000),t,noticeDay,node,button,link,popup,showSources,updateHealth,selectReport,extraShips,shipSummary,getMap,showMap}) {
   let data, notices = [], sources, next, updated, available, selected, displayed = true;
   let aircraft = [], ships = [], feeds = [], saved, refreshRoster, activeNotices, activeRoutes;
   const hud = $('live-counts');
   const sectors = new Map();
   const workspace = $('workspace');
-  let showRegions = true;
+  let showRegions = true, period = 'day';
   const banName = () => document.documentElement.lang === 'es' ? 'Restricci\u00f3n de EE. UU.' : 'US restriction';
   const regionName = () => (notices.some(row => row.status === 'active' && data.firs.some(f => f.code === row.whole_fir)) ?
     banName() : (document.documentElement.lang === 'es' ? 'Regiones de vuelo' : 'Flight regions')) +
@@ -49,7 +70,7 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
   const lifetime = s => s.max_age || 2*s.interval + 120;
   const fresh = s => !saved && s?.success && !s.error && clock() >= s.success && clock() - s.success <= lifetime(s);
   const stale = () => data && (!available || data.sources.some(s => !fresh(s)));
-  const drawable = row => row.geometry && (row.sector || ['active','scheduled'].includes(row.status));
+  const drawable = row => row.geometry && (row.inRange || row.status === 'scheduled');
   const stamp = w => utc(w.starts) + ' - ' + (end(w) === Infinity ? t('permanent') : utc(w.ends));
   function sourceLink(name,url) {
     try {
@@ -70,40 +91,37 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     for (const {button} of sectors.values()) button.remove();
     sectors.clear();
     const map = getMap();
-    const rows = displayed ? notices.filter(drawable) : [];
+    const rows = displayed ? distinct(notices.filter(row => !row.sector && drawable(row)),
+      row => row.prohibition ? row.footprint : row.id) : [];
     if ($('fir-key') && data?.firs?.length) $('fir-key').textContent = regionName();
-    if (map) for (const sector of data?.firs || []) {
-      const bounds = noticeBounds(sector);
+    if (map && showRegions) for (const sector of data?.firs || []) {
+      const match = notices.find(row => row.sector === sector && drawable(row));
+      rows.unshift(match || {id:'fir-' + sector.code, title:sector.name + ' FIR', status:'unknownTime',
+        sector,geometry:sector.geometry});
+    }
+    if (map) for (const row of rows) {
+      if (!row.sector && !row.prohibition) continue;
+      const bounds = noticeBounds(row);
       if (!bounds) continue;
-      const matches = notices.filter(row => row.fir === sector.code);
-      const order = ['active',...states];
-      matches.sort((a,b) => order.indexOf(a.status)-order.indexOf(b.status) ||
-        Number(!!b.whole_fir) - Number(!!a.whole_fir) || (b.starts || 0) - (a.starts || 0));
-      const match = matches[0];
-      const base = match || {id:'fir-' + sector.code, title:sector.name + ' FIR', status:'unknownTime'};
-      const row = {...base,sector,geometry:sector.geometry};
-      const ban = row.whole_fir === sector.code && row.status === 'active';
-      const es = document.documentElement.lang === 'es';
-      const text = ban ? banName() :
-        !match ? (es ? 'Sin aviso asociado' : 'No linked notice') :
-        row.status === 'unknownTime' || !row.whole_fir ? (es ? 'Verificar aviso' : 'Check notice') : t(row.status);
       const label = button('',() => details(row.id),'fir-label');
-      label.dataset.sector = sector.code;
+      if (row.sector) label.dataset.sector = row.sector.code;
+      const ban = restriction(row) && row.status === 'active';
       label.dataset.state = ban ? 'ban' : row.status;
-      label.append(node('b',text),node('small',sector.code + (ban ? (es ? ' / Ciertos vuelos' : ' / Certain flights') : ' / FIR')));
+      label.dataset.restriction = row.id;
+      const name = row.number || row.sector?.code || row.title;
+      label.append(node('b',ban ? banName() : name),node('small',ban ? name : t(row.status)));
       label.title = row.title;
       label.hidden = true;
-      if (showRegions) workspace.append(label);
       const [west,south,east,north] = bounds;
-      sectors.set(row.id,{row,button:label,anchor:[(west+east)/2,south],bounds:[west,south,east,north]});
-      if (showRegions) rows.unshift(row);
+      if (row.kind) workspace.append(label);
+      sectors.set(row.id,{row,button:label,anchor:[(west+east)/2,south],bounds});
     }
     map?.setAirspace(rows,selected);
     positionLabels();
   }
   function positionLabels() {
     const map = getMap();
-    if (!map || !showRegions || !sectors.size) return;
+    if (!map || !sectors.size) return;
     const host = $('map');
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h) return;
@@ -112,6 +130,7 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     const visible = map.bounds();
     const used = [];
     for (const {button,anchor,bounds:[west,south,east,north]} of sectors.values()) {
+      if (!button.isConnected) continue;
       const point = map.project(anchor);
       button.hidden = !point || !visible || w < 180 || top >= bottom ||
         visible[0] > east || visible[2] < west || visible[1] > north || visible[3] < south;
@@ -166,7 +185,24 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     box.dataset.notice = row.id;
     box.append(button(t('allNotices'),list),node('h2',row.title),
       node('p',[row.kind && t(type(row)),row.number,t(row.status),row.routine && t('routine')].filter(Boolean).join(' / '),'notice-state'));
-    if (row.summary) box.append(node('p',row.summary));
+    const feature = getMap() && noticeFeatures([row],row.id).features[0];
+    if (feature) {
+      const {reference,sector,scheduled,color} = feature.properties;
+      const point = feature.geometry.type === 'Point';
+      const label = reference ? 'firBoundary' : point ? 'noticePoint' :
+        feature.geometry.type.includes('Line') ? 'noticeLine' : 'noticeArea';
+      const key = node('div',undefined,'symbol-key');
+      const line = node('span');
+      const mark = node('b',undefined,point ? 'notice-dot' : 'notice-line');
+      mark.style.color = color;
+      if (!point && (sector || scheduled || row.historic)) mark.style.borderTopStyle = 'dashed';
+      line.append(mark,t(label));
+      key.append(line);
+      box.append(key);
+    }
+    if (row.summary && !/^Check the (?:original|FAA) notice for /.test(row.summary)) box.append(node('p',row.summary));
+    if (Number.isFinite(row.ended_at)) box.append(node('p',t('endedAt') + ' / ' + utc(row.ended_at),'notice-time'));
+    if (row.replaced_by) box.append(node('p',t('replacedBy') + ' / ' + row.replaced_by));
     if (row.altitude) box.append(node('p',t('altitude') + ' / ' + row.altitude));
     if (periods(row).some(w => w.starts || w.ends)) {
       for (const w of periods(row)) box.append(node('p',stamp(w),'notice-time'));
@@ -176,15 +212,16 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     if (row.sector) {
       const {code,name,url,attribution} = row.sector;
       box.append(node('h3',name + ' FIR / ' + code));
-      if (!row.whole_fir || !['active','scheduled'].includes(row.status)) {
-        box.append(node('p',document.documentElement.lang === 'es' ?
-          'La l\u00ednea indica la regi\u00f3n de vuelo. Consulte el aviso vigente de la FAA.' :
-          'The dashed line shows the flight information region. Check the current FAA notice.'));
-      }
       box.append(sourceLink(attribution,url));
       if (source?.success) box.append(node('p',t('checked') + ' / ' + utc(source.success),'notice-time'));
     }
-    if (drawable(row) && getMap()) {
+    if (row.footprint) for (const other of notices) {
+      if (row.id === other.id || row.footprint !== other.footprint || !drawable(other)) continue;
+      const item = button(other.number + ' / ' + t(other.status),() => details(other.id),'notice-row');
+      item.dataset.noticeId = other.id;
+      box.append(item);
+    }
+    if (feature) {
       const control = button(t('show'),() => {
         $('panel').close();
         showMap();
@@ -199,12 +236,11 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
       control.id = 'locate-notice';
       box.append(control);
     }
-    box.append(node('p',t('airspaceCaution'),'mini'));
     popup(box);
   }
   function list() {
     const box = node('div',undefined,'notice-panel');
-    box.append(node('h2',t('airspace')),node('p',t('noticeScope')));
+    box.append(node('h2',t('airspace')));
     if (!available) box.append(node('p',t('countUnavailable'),'notice-warning'));
     if (!notices.length) box.append(node('p',t('noNotices')));
     function group(title,rows) {
@@ -225,8 +261,9 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     }
     group('activeNotamList',activeNotices);
     group('activeRoutes',activeRoutes);
-    for (const state of states) group(state,notices.filter(row => row.status === state));
-    box.append(credits(),node('p',t('airspaceCaution'),'mini'));
+    for (const state of states) group(state,notices.filter(row => row.status === state &&
+      (!row.historic || row.inRange || !row.geometry)));
+    box.append(credits());
     popup(box);
   }
   function credits(title = 'sources') {
@@ -242,7 +279,15 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
   }
   function count() {
     const time = clock();
-    notices = data.notices.map(row => ({...row,status:status(row,time,fresh(sources.get(row.source)))}));
+    notices = data.notices.map(row => {
+      const state = status(row,time,fresh(sources.get(row.source)));
+      const sector = row.whole_fir && data.firs?.find(item => item.code === row.whole_fir);
+      const historic = past.includes(state) || (state === 'unknownTime' && !!restriction(row));
+      const inRange = (historic || state === 'active') && overlapsNotice(row,period,time,noticeDay);
+      const footprint = row.whole_fir || (row.prohibition && row.geometry ? JSON.stringify(row.geometry) : null);
+      return {...row,status:state,sector,geometry:sector?.geometry || row.geometry,historic,inRange,footprint};
+    }).sort((a,b) => Number(b.status==='active')-Number(a.status==='active') ||
+      Number(a.historic)-Number(b.historic) || (b.starts || 0)-(a.starts || 0));
     const required = data.sources.filter(s => s.id === 'faa-tfr' || s.id === 'faa-index');
     available = data.complete && required.length > 0 && required.every(fresh);
     const active = notices.filter(r => r.status === 'active');
@@ -257,6 +302,11 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     for (const row of notices) for (const w of periods(row)) {
       if (w.starts > time) next = Math.min(next,w.starts);
       if (w.ends > time) next = Math.min(next,w.ends);
+      const hours = duration(period);
+      if (row.historic && row.inRange && typeof hours === 'number') {
+        const expires = Math.min(end(w),row.ended_at ?? Infinity) + hours*3600;
+        if (expires > time) next = Math.min(next,expires);
+      }
     }
     if (!notices.some(r => r.id === selected && (r.fir || drawable(r))) && !sectors.has(selected)) selected = null;
     draw();
@@ -356,9 +406,14 @@ export function airspace({clock = () => Math.floor(Date.now()/1000),t,node,butto
     tick();
     if (!getMap()) view([]);
   }
+  function range(value) {
+    if (period === value) return;
+    period = value;
+    if (data) count();
+  }
   $('hud-air').onclick = () => roster(false);
   $('hud-ships').onclick = () => roster(true);
   $('hud-notams').onclick = list;
   $('hud-age').onclick = showSources;
-  return {update,layer,tick,view,details,list,credits,stale,reset() {displayed = showRegions = true;selected = null;draw();}};
+  return {update,range,layer,tick,view,details,list,credits,stale,reset() {displayed = showRegions = true;selected = null;draw();}};
 }

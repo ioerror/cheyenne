@@ -4,6 +4,7 @@ import math
 import re
 import sqlite3
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -11,7 +12,8 @@ from .regions import area_for, contains, https, identifier, map_area
 
 
 WEEK = 7 * 86400
-PUBLIC_SOURCE = ('id', 'name', 'url', 'license', 'interval', 'category', 'coverage', 'max_age')
+PUBLIC_SOURCE = ('id', 'name', 'url', 'license', 'interval', 'category', 'coverage', 'max_age',
+                 'attribution', 'fresh_for', 'redistribution')
 TEXT = ('location', 'metric', 'unit', 'language', 'time_precision')
 TRANSPORT = ('aviation', 'maritime')
 DETAILS = ('identity', 'registration', 'operator', 'role', 'classification', 'basis', 'receiver')
@@ -141,6 +143,9 @@ def connect(path):
             changed INTEGER, revision INTEGER, record TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS by_time ON events(observed);
         CREATE TABLE IF NOT EXISTS history (id TEXT, changed INTEGER, record TEXT);
+        CREATE INDEX IF NOT EXISTS history_by_id ON history(id);
+        CREATE TABLE IF NOT EXISTS headline_visibility (
+            id TEXT PRIMARY KEY, revision INTEGER, previous INTEGER);
         CREATE TABLE IF NOT EXISTS checks (
             source TEXT PRIMARY KEY, checked INTEGER, success INTEGER, due INTEGER,
             failures INTEGER, error TEXT, count INTEGER);
@@ -196,9 +201,21 @@ def ingest(db, source, region, items, now):
                 continue
             if prev and not transport:
                 db.execute('INSERT INTO history VALUES(?,?,?)', (row['id'], prev['changed'], prev['record']))
+            revision = prev['revision'] + 1 if prev else 1
+            if row['category'] == 'news' or '_feed' in source:
+                db.execute("""
+                    INSERT INTO headline_visibility SELECT ?, ?, NULL
+                    WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE id=? AND status='hidden')
+                    ON CONFLICT(id) DO UPDATE SET
+                        previous=CASE WHEN NOT EXISTS (
+                            SELECT 1 FROM reviews r WHERE r.id=excluded.id
+                            AND r.revision=excluded.revision-1 AND r.title IS NOT NULL
+                        ) THEN revision END,
+                        revision=excluded.revision
+                """, (row['id'], revision, row['id']))
             db.execute('REPLACE INTO events VALUES(?,?,?,?,?,?,?)',
                        (row['id'], source['id'], row['time'], prev['acquired'] if prev else now,
-                        now, prev['revision'] + 1 if prev else 1, body))
+                        now, revision, body))
         if source['category'] == 'aviation':
             from .comparison import record_sample
             record_sample(db, source, region, items)
@@ -217,6 +234,9 @@ def ingest(db, source, region, items, now):
             db.executemany("DELETE FROM reviews WHERE id=? AND status!='hidden'", absent)
         db.execute('REPLACE INTO checks VALUES(?,?,?,?,0,NULL,?)',
                    (source['id'], now, now, now + source['interval'], count))
+        if hasattr(items, 'measurements'):
+            from .series import record
+            record(db, source['id'], items.measurements, now)
     return count
 
 
@@ -262,14 +282,47 @@ def review(db, key, status, title=None, now=None):
             discard_positions(db, json.loads(row['record']))
             if key.startswith(('adsbfi-', 'adsblol-')):
                 db.execute('DELETE FROM aircraft_last_seen WHERE craft=?', (key.partition('-')[2],))
+        if status == 'hidden' or title:
+            db.execute('DELETE FROM headline_visibility WHERE id=?', (key,))
         db.execute('REPLACE INTO reviews VALUES(?,?,?,?,?)',
                    (key, row['revision'], status, title, now or int(time.time())))
 
 
 def canonical(url):
     parts = urlsplit(url)
-    query = [(k, v) for k, v in parse_qsl(parts.query) if not k.startswith('utm_') and k != 'fbclid']
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+             if not k.lower().startswith('utm_') and k.lower() != 'fbclid']
     return urlunsplit(('https', parts.netloc.lower(), parts.path.rstrip('/'), urlencode(query), ''))
+
+
+def _match_story(groups, row):
+    keys = [('url', canonical(row['url']))]
+    words = re.findall(r'\w+', unicodedata.normalize('NFC', row['title'].casefold()))
+    if words:
+        keys.append(('title', row['time'] // 86400, ' '.join(words)))
+    for key in keys:
+        first = groups.get(key)
+        if first and len(first.get('copies', ())) < 24:
+            first.setdefault('copies', []).append(dict(row, match=key[0]))
+            return True
+    groups.update(dict.fromkeys(keys, row))
+    return False
+
+
+def _previous(db, row, boundary, cutoff):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='headline_visibility'").fetchone():
+        return
+    prior = db.execute("""
+        SELECT changed, record FROM history WHERE id=?
+        AND EXISTS (SELECT 1 FROM headline_visibility v WHERE v.id=history.id
+                    AND v.revision=? AND v.previous=v.revision-1)
+        ORDER BY rowid DESC LIMIT 1
+    """, (row['id'], row['revision'])).fetchone()
+    if prior:
+        old = json.loads(prior['record'])
+        if (old['category'] == row['category'] and old['time'] >= cutoff and
+                ('geometry' not in old or boundary and contains(boundary, old['geometry']['coordinates']))):
+            row['previous'] = dict(title=old['title'], changed=prior['changed'])
 
 
 def timeline(db, region, sources, now, *, saved=None):
@@ -328,18 +381,12 @@ def timeline(db, region, sources, now, *, saved=None):
                     and row.get('geometry') and row['precision'] == 'point'):
                 saved.append(row)
             continue
+        if (category == 'news' or '_feed' in source) and row['revision'] > 1 and not record['title']:
+            _previous(db, row, area.get('boundary'), cutoff)
         if category == 'news':
-            keys = [('url', canonical(row['url'])), ('title', row['time'] // 86400,
-                    ' '.join(re.findall(r'\w+', row['title'].casefold())))]
-            first = next((news[k] for k in keys if k in news), None)
-            if first is not None:
-                copies = first.setdefault('copies', [])
-                if len(copies) < 24:
-                    copies.append({k: row[k] for k in ('source', 'time', 'origin', 'title') if k in row})
-                else:
-                    first['more_copies'] = first.get('more_copies', 0) + 1
+            if _match_story(news, row):
                 continue
-            news.update(dict.fromkeys(keys, row))
+            keys = []
         elif category in ('imagery', 'internet') and row['status'] == 'measured':
             bucket = 86400 if category == 'imagery' else 3600
             keys = [(row['source'], row.get('metric'), encode(row.get('geometry')), row['time'] // bucket)]
@@ -414,6 +461,8 @@ def snapshot(db, region, sources, now):
     from .tracks import mark_turns
     saved = [] if region.get('show_saved_traffic') is True else None
     report = current_reports(db, region, sources, now, saved=saved)
+    from .indicators import add_history
+    add_history(db, report, sources, now)
     mark_turns(db, region, report['events'], now)
     if region.get('airspace') and any(s['id'] == 'adsbfi' for s in sources):
         from .comparison import samples_for

@@ -51,6 +51,20 @@ def test_receipt_time(tmp_path):
     assert 'history' not in read(out)
 
 
+def test_registry_defaults_keep_replay(tmp_path):
+    from sitrep.registry import register
+
+    out = tmp_path / 'site'
+    db, region = publish(out)
+    source = dict(NEWS)
+    register([(source, None)])
+    export(db, region, [source], out, NOW + 7200, history=True)
+    assert len(read(out)['history']) == 3
+    source['redistribution'] = 'restricted'
+    export(db, region, [source], out, NOW + 10800, history=True)
+    assert len(read(out)['history']) == 1
+
+
 def test_one_sample_per_hour(tmp_path):
     db = connect(tmp_path / 'archive.db')
     region = sample_region()

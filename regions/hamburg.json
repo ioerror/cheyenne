@@ -1,0 +1,12 @@
+{
+  "id": "hamburg",
+  "name": "Hamburg",
+  "country": "DE",
+  "timezone": "Europe/Berlin",
+  "center": [9.9937, 53.5511],
+  "languages": ["en", "es"],
+  "bbox": [8.14, 52.65, 11.65, 54.55],
+  "view_bbox": [8.95, 53.05, 11.04, 54.05],
+  "layers": ["aviation", "maritime", "hazards", "imagery"],
+  "feeds": []
+}

@@ -1,4 +1,8 @@
 const $ = id => document.getElementById(id);
+const phone = document.documentElement.hasAttribute('data-phone');
+if (phone) {
+  for (const field of $('writer').querySelectorAll('label')) field.remove();
+}
 const stamp = t => new Date(t * 1000).toISOString().slice(0,19).replace('T',' ');
 const params = new URLSearchParams(location.search);
 const now = Math.floor(Date.now()/1000);
@@ -45,7 +49,7 @@ async function request(args,body) {
   if (response.status === 401) {
     throw Error('Sign in again.');
   }
-  if (response.status === 403) throw Error('Check the writer account.');
+  if (response.status === 403) throw Error(phone ? 'Reopen the app.' : 'Check the writer account.');
   if (response.status === 503) throw Error('The flight log is unavailable. Try again later.');
   if (!response.ok) throw Error(args.op === 'case' ?
     'Use one registration or ICAO address with up to 1000 matching reports. Check for conflicting registrations.' :
@@ -179,7 +183,7 @@ $('cancel').onclick = () => $('change').close();
 $('change').onclose = () => $('writer').reset();
 $('writer').onsubmit = e => {
   e.preventDefault();
-  const body = {...change,user:$('user').value,password:$('password').value};
+  const body = phone ? change : {...change,user:$('user').value,password:$('password').value};
   $('change').close();
   run(async () => {
     await request({},body);

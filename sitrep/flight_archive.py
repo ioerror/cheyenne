@@ -363,6 +363,5 @@ def case_export(directory, term, *, start, end, region=''):
                     identity=identity, registration=registration, start=start, end=end, region=region,
                     sources={key: FEEDS[key] for row in records for key in row['feeds']},
                     archive={k: page[k] for k in ('first', 'last', 'retention_days', 'max_bytes', 'capped')},
-                    partial=True, record_count=len(records), records=records,
-                    note='Coverage can have gaps. Reports can combine sources. Flags do not prove a violation.')
+                    partial=True, record_count=len(records), records=records)
     return dict(evidence=evidence, sha256=sha256(_encode(evidence)).hexdigest())

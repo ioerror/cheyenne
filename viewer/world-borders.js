@@ -1,7 +1,7 @@
 import {$,h} from './util.js';
 import {map} from './globe.js';
 
-export function worldBorders(host,getView,tracking,read,draw) {
+export function worldBorders(host,getView,tracking,read,draw,onNames) {
   const worldCountries = h('div',{id:'world-countries','aria-hidden':'true'});
   $('#points').before(worldCountries);
   let worldGeography, worldSurface;
@@ -85,6 +85,7 @@ export function worldBorders(host,getView,tracking,read,draw) {
 
   if (host.hasAttribute('data-borders')) read('./world-assets/borders.geojson').then(data => {
     worldGeography = data;
+    onNames?.(data.labels.map(([name,,points]) => [name,points[0]]));
     draw();
   }).catch(() => {worldCountries.hidden = true;});
   return drawWorldCountries;

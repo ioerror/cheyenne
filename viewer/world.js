@@ -1,12 +1,15 @@
 import {worldClouds} from './world-clouds.js';
 import {worldImagery} from './world-imagery.js';
 import {worldBorders} from './world-borders.js';
+import {atlas} from './atlas.js';
 import {orbits} from './orbits.js';
+import {skyViewer} from './sky.js';
+import {explorer} from './explore.js';
 import {worldArea} from './world-area.js';
 import {cameraControls,fitFlight,projector} from './perspective.js';
 import {initGlobe, map, setGridVisible, updateNight} from './globe.js';
 import {S} from './state.js';
-import {flatFrame,inspector,trackFrame} from './inspect.js';
+import {flatFrame,inspector,symbolKey,trackFrame} from './inspect.js';
 import {nearbyPanel} from './nearby.js';
 import {tr} from './i18n.js';
 import {$, clamp, h, hms, dmy, nightPolygon} from './util.js';
@@ -29,9 +32,11 @@ $('#world-layers').onclick = () => {
   const top = options.getBoundingClientRect().top;
   options.scrollTop += craft.getBoundingClientRect().top - top - 32;
 };
-const regions = [...document.querySelectorAll('#regions a')].map(link => ({
-  link, code:link.dataset.code, center:[+link.dataset.lon,+link.dataset.lat], reports:[], sources:[]
+const liveRegions = [...document.querySelectorAll('#regions a')].map(link => ({
+  link, url:link.href, code:link.dataset.code, center:[+link.dataset.lon,+link.dataset.lat], reports:[], sources:[]
 }));
+let regions = liveRegions, replayTime = 0;
+const clock = () => replayTime ? replayTime*1000 : Date.now();
 const layers = new Map([['aviation','Aircraft'],['maritime','Ships'],['hazards','Hazards']]);
 const disabled = new Set(optionalLayers);
 const craft = h('select',{id:'craft','aria-label':tr('craftFilter','en'),onchange:refresh});
@@ -41,7 +46,7 @@ for (const [value,label] of [['all','allCraft'],['exclude','excludeCivilian'],['
 }
 $('#layers').before(craft);
 const counters = new Map();
-const drawWorldCountries = worldBorders(host,() => view,() => currentTrack,read,draw);
+const drawWorldCountries = worldBorders(host,() => view,() => currentTrack,read,draw,rows => tools.places(rows));
 const drawTraffic = trafficLayer(host, show, (locate,visible) => {
   const counts = countVisible(visible,locate);
   if (!currentTrack) for (const [name,n] of observationCounts) counts[name] = n;
@@ -51,7 +56,7 @@ const drawTraffic = trafficLayer(host, show, (locate,visible) => {
   }
 },drawWorldCountries);
 const origin = regions.length === 1 ? regions[0].center : [0,20];
-let points = [], traffic = new Map(), view;
+let points = [], traffic = new Map(), view, explore, tools;
 const observationCounts = new Map();
 let observations = [], expiresAt = Infinity;
 const limits = h('div',{id:'world-limits'});
@@ -63,6 +68,7 @@ let currentTrack, focusLoop;
 let detailRegions = new Set();
 let satellites = [];
 const area = worldArea(host,regions,refresh);
+const tracker = skyViewer(regions,() => area.center() || view?.center() || origin);
 const orbitView = orbits({
   host,region:{center:origin},getRows:() => satellites,getMap:() => view,getObserver:() => area.center() || view?.center(),
   node:(tag,text,cls) => h(tag,cls ? {class:cls} : null,text),
@@ -88,11 +94,11 @@ const inspection = inspector(host,{
     view.restore();
     draw();
   },
-  details:row => show(row.id,null,true),
+  details:row => row.archived ? tools.inspect(row,atlasRegions().find(r => r.url === row.region?.url)) : show(row.id,null,true),
   nearby:showArea
 });
 document.addEventListener('keydown',e => {
-  if (e.key === 'Escape' && !$('#detail').open) inspection.close();
+  if (e.key === 'Escape' && !document.querySelector('dialog[open]')) inspection.close();
 });
 
 function showArea(row) {
@@ -121,6 +127,7 @@ function show(id, ids, detailsOnly = false) {
     inspection.start(group[0]);
     return;
   }
+  rows.append(symbolKey(group));
   detailRegions = new Set(group.map(row => row.region));
   group.sort((a,b) => flagOrder(b) - flagOrder(a));
   let index = 0;
@@ -137,13 +144,17 @@ function show(id, ids, detailsOnly = false) {
   append();
   function addReport(row) {
     const xy = row.geometry.coordinates;
+    const actions = h('button',{onclick:() => {
+      $('#detail').close();
+      inspection.close();
+      tools.inspect(row,atlasRegions().find(r => r.url === row.region.url));
+    }},'Map tools');
     if (row.metric === 'location') {
       rows.append(h('article',null,h('strong',null,row.title),
         h('p',null,tr(row.category,'en'),' / ',row.source),
         h('p',null,xy[1].toFixed(4) + ', ' + xy[0].toFixed(4)),
-        row.category === 'navaids' && h('p',null,tr('radioNote','en')),
         h('button',{onclick:() => {$('#detail').close();inspection.close();view.focus(xy);}},'Locate'),
-        h('button',{onclick:() => showArea(row)},'Nearby'),
+        h('button',{onclick:() => showArea(row)},'Nearby'),actions,
         h('a',{href:row.region.link.href},'Open ' + row.region.code)));
       return;
     }
@@ -155,10 +166,8 @@ function show(id, ids, detailsOnly = false) {
     rows.append(h('article', null, h('strong', null, row.title),
       row.stale && h('p',{class:'track-last'},staleText(row)),
       row.last_seen && h('p',{class:'track-last'},lastText(row)),
-      row.last_seen && h('p',null,tr('lostNote','en')),
-      unclassified(row) && h('p',{class:'unknown-note'},'? ',tr('unclassified','en'),' / ',tr('unknownNote','en')),
+      unclassified(row) && h('p',{class:'unknown-note'},'? ',tr('unclassified','en')),
       row.missing_feed && h('p',{class:'anomaly-note'},anomalyText(row)),
-      row.missing_feed && h('p',null,'Receiver coverage and report times can differ.'),
       circling(row) && h('p',{class:'circling-note'},turnText(row)),
       h('p', null, details.filter(Boolean).join(' / ')),
       ship && h('p',null,'Vessel type / ',row.role || 'unknown',' / ',row.identity),
@@ -172,7 +181,7 @@ function show(id, ids, detailsOnly = false) {
       row.track && !detailsOnly && h('button',{onclick:() => show(row.id)},'View track'),
       row.metric === 'transport' && !row.track && h('p',null,'No continuous track is available for this position.'),
       h('button', {onclick:() => { $('#detail').close(); inspection.close(); view.focus(xy); }}, 'Locate'),
-      row.metric === 'transport' && h('button',{onclick:() => showArea(row)},'Nearby'),
+      row.metric === 'transport' && h('button',{onclick:() => showArea(row)},'Nearby'),actions,
       h('a', {href:row.region.link.href}, 'Open ' + row.region.code)));
     flightLinks.details(rows.lastElementChild,row);
   }
@@ -184,33 +193,32 @@ function drawLimits(width,height) {
   limits.replaceChildren();
   limitsExpire = Infinity;
   if (!showLimits || currentTrack) return;
-  const now = Math.floor(Date.now()/1000);
+  const now = Math.floor(clock()/1000);
   const sectors = new Map();
   for (const region of regions) {
     const data = region.airspace;
-    if (!data?.firs?.length) continue;
+    if (!data) continue;
     const source = data.sources.find(s => s.id === 'faa-index');
     const fresh = !region.failed && active(source,now) && now >= source.success;
     if (fresh) limitsExpire = Math.min(limitsExpire,source.success+(source.max_age || source.interval*2+120)+1);
-    for (const sector of data.firs) {
-      let notice = false;
-      for (const row of data.notices) {
-        if (row.whole_fir !== sector.code || row.source !== 'faa-index' || row.status === 'cancelled') continue;
-        if (row.starts > now) limitsExpire = Math.min(limitsExpire,row.starts);
-        else if (Number.isFinite(row.starts) && (row.permanent || now < row.ends)) {
-          if (!row.permanent) limitsExpire = Math.min(limitsExpire,row.ends);
-          notice = fresh && row.status !== 'unknown' ? 'current' : 'check';
-          if (notice === 'current') break;
-        }
+    const firs = data.firs || [];
+    for (const sector of firs) {
+      if (!sectors.has(sector.code)) sectors.set(sector.code,{region,sector});
+    }
+    if (!fresh) continue;
+    for (const row of data.notices) {
+      if (row.source !== 'faa-index' || !['active','scheduled'].includes(row.status) || !Number.isFinite(row.starts)) continue;
+      if (row.starts > now) {
+        limitsExpire = Math.min(limitsExpire,row.starts);
+        continue;
       }
-      const previous = sectors.get(sector.code);
-      if (!previous || notice === 'current' || (notice && !previous.notice)) {
-        sectors.set(sector.code,{region,sector,notice});
-      }
+      if (!row.permanent && !(now < row.ends)) continue;
+      if (!row.permanent) limitsExpire = Math.min(limitsExpire,row.ends);
+      const sector = row.prohibition && row.geometry ? row : firs.find(f => f.code === row.whole_fir);
+      if (sector) sectors.set(sector.code || row.number,{region,sector,notice:row});
     }
   }
   for (const {region,sector,notice} of sectors.values()) {
-    const current = notice === 'current';
     const {type,coordinates} = sector.geometry;
     const rings = type === 'Polygon' ? coordinates : coordinates.flat();
     const paths = rings.map(ring => ring.map(xy => view.project(xy)));
@@ -218,23 +226,31 @@ function drawLimits(width,height) {
     if (!points.length || points.some(([x,y]) => !Number.isFinite(x+y) || x === -1 && y === -1)) continue;
     const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
     const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-    if (right-left < 70 || right < 0 || left > width || top > height || bottom < 0) continue;
+    if (right-left < (notice ? 3 : 70) || right < 0 || left > width || top > height || bottom < 0) continue;
     const layer = document.createElementNS('http://www.w3.org/2000/svg','svg');
     const path = document.createElementNS(layer.namespaceURI,'path');
     path.setAttribute('d',paths.map(ring => 'M' + ring.join(' ') + 'Z').join(' '));
     path.setAttribute('fill-rule','evenodd');
     layer.append(path);
-    const link = h('a',{href:region.link.href,title:sector.attribution,
+    limits.append(layer);
+    if (!notice) continue;
+    layer.classList.add('in-force');
+    layer.dataset.notice = notice.number;
+    if (right-left < 40) continue;
+    const link = h('a',{href:region.link.href,title:notice.title,class:'in-force',
       style:{left:Math.max(82,Math.min(width-82,(left+right)/2))+'px',
              top:Math.max(74,Math.min(height-50,bottom+15))+'px'}},
-      (current ? 'US ban on certain flights' : notice ? 'Check US notice' : 'Flight region') + ' / ' + sector.code);
-    if (current) {layer.classList.add('in-force');link.classList.add('in-force');}
-    limits.append(layer,link);
+      notice.number);
+    limits.append(link);
   }
 }
 
 function draw() {
   if (!view || host.classList.contains('moving') || document.hidden) return;
+  tools?.draw();
+  const local = !!explore?.open && (view.zoomRatio()>=6 || !!currentTrack);
+  host.classList.toggle('local-view',local);
+  if (explore?.open && !local) return explore.draw(view);
   if (!currentTrack) area.draw(view);
   orbitView.draw();
   const w = host.clientWidth, height = host.clientHeight;
@@ -302,6 +318,7 @@ function draw() {
   const reserved = used.map(([x,y]) => ({left:x-23,right:x+23,top:y-23,bottom:y+23}));
   if (view.camera) reserved.push(view.camera.reserve(controls.offsetTop+controls.offsetHeight+8));
   $('#pins').replaceChildren(pins);
+  if (local) explore.draw(view);
   $('#points').replaceChildren(marks);
   drawTraffic(traffic,view.project,50,height-16,null,reserved,null,view.zoomRatio());
 }
@@ -322,7 +339,7 @@ function reportKey(row) {
 }
 
 function refresh() {
-  const now = Math.floor(Date.now()/1000);
+  const now = Math.floor(clock()/1000);
   expiresAt = Infinity;
   const expire = time => { if (time > now && time < expiresAt) expiresAt = time; };
   const items = new Map();
@@ -331,6 +348,7 @@ function refresh() {
   const limited = new Set();
   for (const region of regions) {
     const byId = new Map(region.sources.map(s => [s.id,s]));
+    const counts = {aviation:new Set(),maritime:new Set()};
     for (const row of region.locations || []) {
       layers.set(row.category,tr(row.category,'en'));
       items.set(reportKey(row),{...row,region});
@@ -351,7 +369,7 @@ function refresh() {
       if (row.time > now) {expire(row.time);continue;}
       if (row.category === 'aviation' || row.category === 'maritime' || row.ground) {
         if (row.metric !== 'transport') continue;
-        row = trafficPosition(row,provider,now,region.showSavedTraffic,region.failed);
+        row = trafficPosition(row,provider,region.sampleTime || now,region.showSavedTraffic,region.failed);
         if (!row) continue;
         if (!row.stale && provider.max_age) expire(row.time+provider.max_age+1);
         if (row.circling?.expires) expire(row.circling.expires+1);
@@ -363,12 +381,26 @@ function refresh() {
       }
       if (!layers.has(row.category)) layers.set(row.category,tr(row.category,'en'));
       const key = reportKey(row);
+      if (key && row.metric === 'transport' && !row.stale && !row.ground && !row.last_seen &&
+          row.category === provider.category) counts[row.category]?.add(key);
       const old = items.get(key);
       if (!old || (old.stale && !row.stale) || (!!old.stale === !!row.stale && old.time < row.time)) {
         items.set(key,{...row,region,provider});
       }
     }
+    region.counts = {};
+    if (region.failed) continue;
+    for (const [category,ids] of Object.entries(counts)) {
+      const feeds = region.sources.filter(s => s.category === category);
+      const complete = feeds.every(s => {
+        const check = region.coverage?.find(row => row.source === s.id);
+        return active(s,now) && s.success <= now && (!check || ['ok','empty'].includes(check.status));
+      });
+      if (feeds.length && complete) region.counts[layers.get(category)] = ids.size;
+    }
   }
+  tools?.update();
+  if (explore?.open) explore.update();
   const live = new Set([...items.values()].filter(r => r.category === 'aviation' || r.ground).map(r => r.identity));
   for (const region of regions) {
     for (const row of region.lastSeen || []) {
@@ -388,7 +420,7 @@ function refresh() {
   points = matching.filter(included);
   observations = selectedFlag ? [] : points.filter(r =>
     r.metric !== 'transport' && r.metric !== 'location' && !disabled.has(r.category));
-  inspection.sync(points);
+  if (!currentTrack?.archived) inspection.sync(points);
   const flagged = {anomaly:matching.filter(anomaly),circling:matching.filter(circling)};
   const selected = (selectedFlag ? flagged[selectedFlag] : matching).filter(r =>
     (r.metric === 'transport' || r.metric === 'location') && !disabled.has(r.category));
@@ -396,7 +428,7 @@ function refresh() {
   const panel = $('#layers');
   panel.replaceChildren();
   flightLinks.controls(panel,regions.flatMap(r => r.flightLayers || []),refresh);
-  if (regions.some(r => r.airspace?.firs?.length)) {
+  if (regions.some(r => r.airspace?.firs?.length || r.airspace?.notices?.some(n => n.prohibition && n.geometry))) {
     const toggle = h('button',{'aria-pressed':String(showLimits),onclick:() => {
       showLimits = !showLimits;
       toggle.setAttribute('aria-pressed',String(showLimits));
@@ -411,6 +443,7 @@ function refresh() {
     if (!old || old.epoch < row.epoch) catalog.set(row.norad,row);
   }
   satellites = [...catalog.values()].sort((a,b) => a.name.localeCompare(b.name));
+  tracker.update(satellites);
   orbitView.controls(panel,regions.some(r => Array.isArray(r.orbits)));
   if (regions.some(region => region.showSavedTraffic)) {
     panel.append(h('button',{dataset:{category:'hide-stale'},'aria-pressed':String(hideStale),
@@ -479,6 +512,7 @@ function refresh() {
     limited.size && 'Rate limit (HTTP 429) / ' + [...limited].join(', '),
     times.length && 'Updated ' + date(Math.min(...times)),
     failed.length && 'Cannot update ' + failed.join(', ')].filter(Boolean).join(' / ');
+  if (explore && !explore.open) explore.freshness();
   const attribution = $('#attribution');
   attribution.replaceChildren('Natural Earth');
   if (credits.has('Open Waters AIS') || credits.has('adsb.lol')) {
@@ -505,7 +539,7 @@ async function read(url) {
 
 async function load(region) {
   try {
-    const url = region.link.href;
+    const url = region.url;
     const latest = await read(url + 'data/latest.json');
     if (latest.version !== 1 || !/^data\/snapshots\/[0-9a-f]{16}\.json$/.test(latest.snapshot)) throw Error();
     const changed = latest.snapshot !== region.snapshot;
@@ -513,6 +547,8 @@ async function load(region) {
       const data = await read(url + latest.snapshot);
       if (data.version !== 1 || !Array.isArray(data.events) || !Array.isArray(data.sources)) throw Error();
       region.bounds = data.region?.bbox;
+      region.data = data;
+      region.latest = latest;
       region.comparedAt = data.compared_at;
       region.showSavedTraffic = data.region?.show_saved_traffic === true;
       region.flightLayers = data.flight_layers;
@@ -520,6 +556,7 @@ async function load(region) {
       region.locations = data.locations;
       region.orbits = Array.isArray(data.orbits) ? data.orbits : null;
       region.airspace = data.airspace;
+      region.coverage = Array.isArray(data.coverage) ? data.coverage : [];
       region.lastSeen = data.last_seen;
       region.sources = data.sources;
       region.snapshot = latest.snapshot;
@@ -527,14 +564,21 @@ async function load(region) {
     const update = changed || region.failed || latest.generated !== region.generated;
     region.generated = latest.generated;
     region.failed = false;
+    region.denied = false;
     region.limited = false;
     return update;
   } catch (error) {
     region.failed = true;
     region.limited = error.status === 429;
-    if (region.snapshot && (error.status === 401 || error.status === 403)) {
+    if (error.status === 401 || error.status === 403) {
+      region.denied = true;
+      region.latest = region.data = null;
+      tools?.clear();
+      tools?.close();
+      if (replayTime) restoreLive();
+      explore.forget();
       Object.assign(region,{reports:[],sources:[],locations:[],lastSeen:[],orbits:null,
-        flightLayers:null,snapshot:null,generated:null,comparedAt:null,showSavedTraffic:false,airspace:null});
+        flightLayers:null,coverage:[],snapshot:null,generated:null,comparedAt:null,showSavedTraffic:false,airspace:null});
       if (detailRegions.has(region)) {
         $('#detail').close();
         $('#rows').replaceChildren();
@@ -553,6 +597,7 @@ async function load(region) {
 async function reload() {
   if (loading || document.hidden) return;
   loading = true;
+  const regions = liveRegions;
   let next = 0, pending;
   async function worker() {
     while (next < regions.length && !document.hidden) {
@@ -608,10 +653,10 @@ function flat(land) {
     dx = svg.clientWidth/2-center[0]*scale;
     dy = svg.clientHeight/2+center[1]*scale;
     for (const el of svg.children) el.setAttribute('transform','translate(' + dx + ' ' + dy + ') scale(' + scale + ' ' + -scale + ')');
-    const minute = night ? Math.floor(Date.now()/60000) : -1;
+    const minute = night ? Math.floor(clock()/60000) : -1;
     if (minute !== shadeMinute) {
       shadeMinute = minute;
-      shade.setAttribute('d',night ? path(nightPolygon(Date.now()).geometry.coordinates[0]) : '');
+      shade.setAttribute('d',night ? path(nightPolygon(clock()).geometry.coordinates[0]) : '');
     }
     lines.style.display = grid ? '' : 'none';
     scheduleDraw();
@@ -691,6 +736,7 @@ function flat(land) {
       settled();
     },
     zoomRatio:() => zoom,
+    go:(xy,n) => {center = xy;zoom = clamp(2**n,1,256);paint();},
     resume(xy,n) {
       center = xy;
       zoom = Math.max(1,Math.min(256,2**n));
@@ -705,6 +751,7 @@ function flat(land) {
       zoom = 1;
       paint();
     },
+    preview:xy => {center = xy;zoom = 2;paint();},
     focus:xy => {center = xy;zoom = 32;paint();}
   };
 }
@@ -717,7 +764,7 @@ async function globe(land, signal) {
     document.head.append(script);
   });
   if (signal.aborted) throw Error();
-  const initialZoom = () => Math.max(0,Math.log2(Math.min(host.clientWidth,host.clientHeight)/208));
+  const initialZoom = () => Math.max(0,Math.log2(Math.min(host.clientWidth,host.clientHeight)/(explore.open ? 176 : 208)));
   let saved;
   const ready = initGlobe({lon:origin[0],lat:origin[1],zoom:initialZoom()},land);
   if (matchMedia('(pointer:coarse)').matches && devicePixelRatio > 1.5) map?.setPixelRatio?.(1.5);
@@ -767,21 +814,31 @@ async function globe(land, signal) {
       return Math.hypot(q.x-xy[0],q.y-xy[1]) <= 2 ? p.toArray() : null;
     },
     center:() => map.getCenter().toArray(),project:projector(map),
-    paint:() => {setGridVisible(grid);S.showNight = night;updateNight(Date.now());draw();},
+    turn(degrees) {
+      if (map.isMoving()) return;
+      const {lng,lat} = map.getCenter();
+      map.setCenter([((lng+degrees+540)%360)-180,lat]);
+    },
+    paint:() => {setGridVisible(grid && !explore.open);S.showNight = night;updateNight(clock());draw();},
     zoomRatio:() => 2 ** (map.getZoom()-initialZoom()),
+    pose:() => [map.getPitch(),map.getBearing()],
+    go:(center,n,pose,animate) => map.easeTo({center,zoom:initialZoom()+n,pitch:pose?.[0] || 0,bearing:pose?.[1] || 0,
+      duration:animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : 0}),
     zoom:n => map.zoomTo(map.getZoom()+n),
     reset() {
       map.stop();
       map.resize();
       map.jumpTo({center:origin,zoom:initialZoom(),bearing:0,pitch:0,roll:0});
     },
+    preview:xy => map.easeTo({center:xy,zoom:initialZoom()+0.22,bearing:0,pitch:0,duration:650}),
     focus:xy => map.easeTo({center:xy,zoom:7})
   };
 }
 
 function flatMode() {
   const mode = $('#world-mode');
-  mode.href = './';
+  for (const region of regions) region.link.href = region.url + '?simple';
+  mode.href = './#full';
   mode.textContent = simple ? 'Use globe' : 'Flat map in use / Try the globe again';
   delete host.dataset.loadingGlobe;
   scheduleDraw();
@@ -795,6 +852,8 @@ async function start() {
   } catch {
     land = {type:'MultiPolygon',coordinates:[]};
   }
+  tracker.land(land);
+  tools.places(land.places || []);
   view = flat(land);
   $('#controls').hidden = false;
   for (const id of ['grid','night']) {
@@ -850,7 +909,7 @@ async function start() {
 }
 
 function tick() {
-  const now = Date.now();
+  const now = clock();
   if (document.hidden) return;
   if (now >= expiresAt*1000 && !host.classList.contains('moving')) refresh();
   if (now >= limitsExpire*1000 && view) scheduleDraw();
@@ -861,6 +920,106 @@ function tick() {
 
 if (host.hasAttribute('data-satellite')) worldImagery(host,() => view);
 if (host.hasAttribute('data-infrared')) worldClouds(host,() => view,read);
+explore = explorer(regions,(xy,bounds) => {
+  if (bounds && xy) {
+    const span = Array.isArray(bounds) ? Math.max(bounds[2]-bounds[0],bounds[3]-bounds[1]) : 6;
+    const zoom = Math.max(3,Math.min(10,Math.log2(260/Math.max(.1,span))));
+    view?.go(xy,zoom,null,true);
+  } else if (xy) view?.preview(xy);
+  else view?.reset();
+},boardChanged => {
+  if (boardChanged) inspection.close();
+  if (view?.camera) map.resize();
+  view?.paint();
+  if (boardChanged) refresh();
+},scheduleDraw,active,(q,list) => tools?.search(q,list,true));
+function atlasRegions() {
+  return liveRegions.map((r,i) => {
+    const data = r.data;
+    return {id:r.link.pathname.split('/').filter(Boolean).at(-1),name:r.link.lastChild.textContent.trim(),
+      code:r.code,url:r.url,center:r.center,denied:r.denied,latest:r.latest,current:regions[i].data,data};
+  });
+}
+function restoreLive() {
+  regions = liveRegions;
+  replayTime = 0;
+  document.documentElement.dataset.replayTime = '0';
+}
+function replay(time,frames) {
+  inspection.close();
+  tools.clear();
+  if (!time) restoreLive();
+  else {
+    replayTime = time;
+    document.documentElement.dataset.replayTime = String(time);
+    regions = liveRegions.map(r => {
+      const frame = frames.get(r.link.pathname.split('/').filter(Boolean).at(-1));
+      const data = r.denied ? null : frame?.data;
+      return {...r,data,failed:!data,generated:data?.received,sampleTime:data?.received,
+        reports:(data?.events || []).concat(data?.ground || []),sources:data?.sources || [],
+        locations:data?.locations,lastSeen:data?.last_seen,airspace:data?.airspace,
+        orbits:data?.orbits,coverage:data?.coverage,comparedAt:data?.compared_at};
+    });
+    if (explore.open) {
+      panel(false);
+      location.hash = 'full';
+    }
+  }
+  refresh();
+  view?.paint();
+  tick();
+}
+tools = atlas({world:true,host,regions:atlasRegions,read,replay,
+  map:() => view && {...view,fit:bounds => view.fit({bounds,
+    center:[(bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2],
+    padding:{left:15,right:15,top:65,bottom:80}})},
+  time:() => Math.floor(clock()/1000),replayTime:() => replayTime,
+  deny(region) {
+    const r = liveRegions.find(item => item.url === region?.url);
+    if (r) Object.assign(r,{denied:true,data:null,latest:null,reports:[],sources:[],locations:[],snapshot:null,
+      airspace:null,orbits:null,lastSeen:[],coverage:[],failed:true});
+    restoreLive();
+    refresh();
+  },
+  satellite:code => tracker.find(code),
+  saveView:() => view && ({center:view.center(),zoom:Math.max(0,Math.log2(view.zoomRatio())),pose:view.pose?.(),
+    bounds:area.bounds(),disabled:[...disabled],craft:craft.value,hideStale,selectedFlag,grid,night,showLimits,
+    tracks:document.body.classList.contains('all-tracks')}),
+  drawArea() {
+    if (!explore.open) return area.drawArea();
+    window.addEventListener('hashchange',() => area.drawArea(),{once:true});
+    location.hash = 'full';
+  },
+  restoreView(saved) {
+    function apply() {
+      area.restore(saved.bounds);
+      disabled.clear();
+      for (const k of saved.disabled) if (layers.has(k) || optionalLayers.includes(k)) disabled.add(k);
+      craft.value = saved.craft;
+      if (!craft.value) craft.value = 'all';
+      hideStale = !!saved.hideStale;
+      selectedFlag = ['circling','anomaly'].includes(saved.selectedFlag) ? saved.selectedFlag : '';
+      showLimits = !!saved.showLimits;
+      for (const id of ['night','grid']) {
+        const b = $('#'+id);
+        if ((b.getAttribute('aria-pressed')==='true')!==!!saved[id]) b.click();
+      }
+      document.body.classList.toggle('all-tracks',!!saved.tracks);
+      const pose = Array.isArray(saved.pose) && saved.pose.every(Number.isFinite) ? saved.pose : null;
+      view.go(saved.center,saved.zoom,pose);
+      refresh();
+    }
+    if (!explore.open) return apply();
+    window.addEventListener('hashchange',apply,{once:true});
+    location.hash = 'full';
+  },
+  track(row,region) {
+    const open = () => inspection.start({...row,region:regions.find(r => r.url === region?.url)});
+    if (!explore.open) return open();
+    window.addEventListener('hashchange',open,{once:true});
+    location.hash = 'full';
+  }
+});
 tick();
 setInterval(tick,1000);
 reload();

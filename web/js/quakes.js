@@ -2,6 +2,7 @@
 // earthquakes worldwide. The feeds allow browsers to fetch them directly and refresh each minute.
 // Alerts run whenever the board is open, whether or not the overlay is shown.
 
+import { hosted, apiPath } from './workspace.js';
 import { emit } from './state.js';
 import { every, stop } from './schedule.js';
 import { map, setData } from './globe.js';
@@ -13,7 +14,7 @@ import { $, h, stamp, fmtPos, toast } from './util.js';
 const FEED = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/';
 const WINDOWS = [['hour', 'HOUR'], ['day', 'DAY'], ['week', 'WEEK'], ['month', 'MONTH']];
 const MINS = [['all', 'ALL'], ['2.5', 'M2.5+'], ['4.5', 'M4.5+']];
-const THRESHOLDS = [[0, 'OFF'], [5, 'M5+'], [6, 'M6+'], [7, 'M7+']];
+export const THRESHOLDS = [[0, 'OFF'], [5, 'M5+'], [6, 'M6+'], [7, 'M7+']];
 const ALERT_FEED = '4.5_day';
 const ALERT_POLL_MS = 60000;
 const ALERT_LOOKBACK_MS = 3 * 3600000;    // on opening the board, alert for unseen quakes this recent
@@ -55,7 +56,8 @@ async function fetchFeed(name) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 45000);
   try {
-    const r = await fetch(`${FEED}${name}.geojson`, { signal: ctl.signal, cache: 'no-cache' });
+    const url = hosted ? apiPath('/api/quakes?feed=' + encodeURIComponent(name)) : `${FEED}${name}.geojson`;
+    const r = await fetch(url, { signal: ctl.signal, cache: 'no-cache' });
     if (!r.ok) throw new Error(`USGS HTTP ${r.status}`);
     const d = await r.json();
     if (!d || !Array.isArray(d.features)) throw new Error('unexpected reply from USGS');
@@ -173,10 +175,14 @@ const byId = (id) => quakes.list.find((q) => q.id === id);
 export function describeQuake(f) {
   const q = byId(f.properties.id);
   if (!q) return { title: `M${f.properties.m}`, sub: '' };
-  return { title: `M${q.m.toFixed(1)} ${kind(q)}`, sub: `${q.place.toUpperCase()}  ${ago(q.t)}  ${q.depth.toFixed(0)} KM DEEP` };
+  return { title: `M${q.m.toFixed(1)} ${kind(q)}`, sub: q.place.toUpperCase() + '  ' + ago(q.t) + depthText(q).toUpperCase() };
 }
 
 const roman = (v) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][Math.max(1, Math.min(12, Math.round(v))) - 1];
+
+function depthText(q) {
+  return Number.isFinite(q.depth) ? ', ' + q.depth.toFixed(0) + ' km deep' : '';
+}
 
 export function openQuake(id, x, y, q = byId(id)) {
   if (!q) return;
@@ -194,13 +200,13 @@ export function openQuake(id, x, y, q = byId(id)) {
         fact('MAGNITUDE', `${q.m.toFixed(1)}${q.mt ? ` (${q.mt.toUpperCase()})` : ''}`),
         fact('TYPE', kind(q), q.type !== 'earthquake' ? 'amber' : ''),
         fact('TIME', `${stamp(q.t)}  ${ago(q.t)}`),
-        fact('DEPTH', `${q.depth.toFixed(1)} KM${q.depth < 70 ? ' (SHALLOW)' : q.depth > 300 ? ' (DEEP)' : ''}`),
+        fact('DEPTH', Number.isFinite(q.depth) ? `${q.depth.toFixed(1)} KM${q.depth < 70 ? ' (SHALLOW)' : q.depth > 300 ? ' (DEEP)' : ''}` : null),
         fact('EPICENTRE', fmtPos(pt, 3)),
         fact('PAGER', q.alert ? PAGER_TEXT[q.alert] || q.alert.toUpperCase() : null, q.alert === 'red' || q.alert === 'orange' ? 'red' : q.alert === 'yellow' ? 'amber' : ''),
         fact('INTENSITY', q.mmi ? `MMI ${roman(q.mmi)} (SHAKEMAP ESTIMATE)` : null),
         fact('FELT', q.felt ? `${q.felt.toLocaleString('en')} REPORTS${q.cdi ? `, UP TO ${roman(q.cdi)}` : ''} (DID YOU FEEL IT?)` : null),
         fact('SIGNIFICANCE', q.sig !== null && q.sig !== undefined ? `${q.sig} OF ABOUT 1,000` : null),
-        fact('STATUS', q.status === 'reviewed' ? 'REVIEWED BY A SEISMOLOGIST' : 'AUTOMATIC (MAY BE REVISED)'),
+        fact('STATUS', !q.status ? null : q.status === 'reviewed' ? 'REVIEWED BY A SEISMOLOGIST' : 'AUTOMATIC (MAY BE REVISED)'),
         fact('NETWORK', q.net ? q.net.toUpperCase() : null),
         fact('UPDATED', q.up ? `${stamp(q.up)}  ${ago(q.up)}` : null)),
       h('div', { class: 'links', style: { padding: '0 10px 8px' } },
@@ -208,6 +214,7 @@ export function openQuake(id, x, y, q = byId(id)) {
         h('a', { href: `${q.url}/shakemap/intensity`, target: '_blank', rel: 'noopener noreferrer' }, 'SHAKEMAP')),
       h('div', { class: 'i-note' }, 'MAGNITUDE, PLACE AND DEPTH ARE REVISED AS MORE STATIONS REPORT, OFTEN WITHIN MINUTES TO HOURS. EXPLOSIONS AND QUARRY BLASTS ARE LABELLED BY USGS ONLY WHEN IDENTIFIED.')),
     h('div', { class: 'btnrow' },
+      h('button', { onclick: () => emit('analyze-event', { point: pt, time: q.t, name: q.place }) }, 'ANALYZE'),
       h('button', { class: 'primary', title: 'Search satellite imagery of the epicentre, for example to look for damage', onclick: () => { closePicker(); setTarget(pt); toast(`FOCUS DESIGNATED ${fmtPos(pt, 3)}`); } }, 'DESIGNATE FOCUS')),
   );
   placePicker(x, y, pt);
@@ -247,13 +254,13 @@ function raise(q) {
     onclick: () => { card.remove(); if (!quakes.on) setQuakes({ on: true }); goTo(q); } },
   h('span', { class: 'q-mag' }, q.m.toFixed(1)),
   h('span', { class: 'a-head' }, `EARTHQUAKE  M${q.m.toFixed(1)}${q.tsunami ? '  TSUNAMI FLAG' : ''}`),
-  h('span', { class: 'a-body' }, `${q.place || fmtPos([q.lon, q.lat], 2)}. ${ago(q.t).toLowerCase()}, ${q.depth.toFixed(0)} km deep.${q.alert ? ` PAGER ${q.alert}.` : ''}`));
+  h('span', { class: 'a-body' }, `${q.place || fmtPos([q.lon, q.lat], 2)}. ${ago(q.t).toLowerCase()}${depthText(q)}.${q.alert ? ` PAGER ${q.alert}.` : ''}`));
   box.prepend(card);
   setTimeout(() => card.remove(), CARD_MS);
   while (box.children.length > 4) box.lastChild.remove();
   if (quakes.desk && document.hidden && window.Notification && Notification.permission === 'granted') {
     try {
-      const n = new Notification(`M${q.m.toFixed(1)} earthquake`, { body: `${q.place}\n${stamp(q.t)}, ${q.depth.toFixed(0)} km deep`, tag: q.id });
+      const n = new Notification(`M${q.m.toFixed(1)} earthquake`, { body: `${q.place}\n${stamp(q.t)}${depthText(q)}`, tag: q.id });
       n.onclick = () => { window.focus(); n.close(); if (!quakes.on) setQuakes({ on: true }); goTo(q); };
     } catch { /* notifications unavailable */ }
   }
@@ -289,7 +296,7 @@ async function pollAlerts() {
   render();
 }
 
-function setAlerts(patch) {
+export function setAlerts(patch) {
   Object.assign(quakes, patch);
   save('cy-quake-alerts', { th: quakes.th, sound: quakes.sound, desk: quakes.desk });
   if ('th' in patch) {
@@ -326,9 +333,9 @@ function rows(title, items) {
 
 function statusLine() {
   if (quakes.error) return h('div', { class: 'ov-note red' }, `UNAVAILABLE: ${quakes.error}`.toUpperCase());
-  if (!quakes.generated) return h('div', { class: 'ov-note amber' }, quakes.win === 'month' && quakes.min === 'all' ? 'RETRIEVING THE MONTH (ABOUT 7 MB)…' : 'RETRIEVING…');
+  if (!quakes.generated && quakes.busy) return h('div', { class: 'ov-note amber' }, quakes.win === 'month' && quakes.min === 'all' ? 'RETRIEVING THE MONTH (ABOUT 7 MB)...' : 'RETRIEVING...');
   const list = quakes.list;
-  const out = [h('div', { class: 'ov-note' }, `${list.length.toLocaleString('en')} EVENTS${quakes.min === 'all' ? '' : ` OF M${quakes.min}+`}, PAST ${quakes.win.toUpperCase()}. FEED ${stamp(quakes.generated).slice(-6)}${quakes.busy ? ' …' : ''}`)];
+  const out = [h('div', { class: 'ov-note' }, `${list.length.toLocaleString('en')} EVENTS${quakes.min === 'all' ? '' : ` OF M${quakes.min}+`}, PAST ${quakes.win.toUpperCase()}${quakes.generated ? '. FEED ' + stamp(quakes.generated).slice(-6) : ''}${quakes.busy ? ' ...' : ''}`)];
   const big = [...list].sort((a, b) => b.m - a.m);
   out.push(rows('LARGEST', big));
   const other = list.filter((q) => q.type !== 'earthquake');
@@ -375,9 +382,13 @@ export function quakeSummary() {
   return { count: quakes.list.length, win: quakes.win, min: quakes.min, largest: big };
 }
 
-export function initQuakes() {
+export function initQuakes(offline = false) {
   addLayers();
   render();
+  if (offline) {
+    setLamp('quakes', '', 'Live data is off');
+    return;
+  }
   setLamp('quakes', quakes.th ? 'busy' : '', quakes.th ? 'checking' : 'alerts off');
   setTimeout(pollAlerts, 2500);
   every(ALERT_POLL_MS, pollAlerts, { background: true });          // alerts must reach a background tab

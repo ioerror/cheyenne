@@ -9,6 +9,7 @@
  */
 
 const fs = require('fs');
+const { randomBytes } = require('node:crypto');
 const http = require('http');
 const net = require('net');
 const path = require('path');
@@ -47,9 +48,9 @@ function serverCommand({ packaged, resourcesPath, desktopDir, env = process.env,
   return { command: python, args: [path.join(desktopDir, 'server_entry.py')] };
 }
 
-function get(url, timeoutMs) {
+function get(url, timeoutMs, cookie) {
   return new Promise((resolve, reject) => {
-    const req = http.get(url, { timeout: timeoutMs }, (res) => {
+    const req = http.get(url, { timeout: timeoutMs, headers: { Cookie: cookie } }, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode));
     });
@@ -95,6 +96,8 @@ class Server {
       if (fs.statSync(this.logFile).size > LOG_MAX_BYTES) fs.renameSync(this.logFile, this.logFile + '.old');
     } catch (_e) { /* no log yet */ }
     this.port = await choosePort(this.preferredPort, this.portTries);
+    const secret = randomBytes(32).toString('hex');
+    this.cookie = 'cheyenne_' + this.port + '=' + secret;
     const log = fs.openSync(this.logFile, 'a');
     fs.writeSync(log, `\n--- ${new Date().toISOString()} starting ${path.basename(this.command)} on port ${this.port}\n`);
     this.stopping = false;
@@ -102,6 +105,7 @@ class Server {
       env: {
         ...env,
         CHEYENNE_DESKTOP: '1',
+        CHEYENNE_DESKTOP_SESSION: secret,
         CHEYENNE_CACHE: this.cacheDir,
         CHEYENNE_STATE: this.stateDir,
         PYTHONUNBUFFERED: '1',
@@ -130,7 +134,7 @@ class Server {
     while (Date.now() < deadline) {
       if (this.child !== child) throw new Error(`${failed ? failed.message : 'The server stopped'} while starting.\n\n${this.logTail()}`);
       try {
-        if (await get(this.url, 2000) === 200) return this.url;
+        if (await get(this.url, 2000, this.cookie) === 200) return this.url;
       } catch (_e) { /* not up yet */ }
       await new Promise((r) => setTimeout(r, 250));
     }

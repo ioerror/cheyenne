@@ -15,6 +15,7 @@ from tools import collect_regions, run_world
 def test_world_profiles(tmp_path):
     regions = dict(run_world.profiles(tmp_path))
     slugs = 'cu cw caribbean erbil tw baltics sd area51 il gulf caracas ua redsea greatlakes myanmar sahel'
+    slugs += ' hamburg berlin amsterdam seattle nyc dc beijing'
     assert set(regions) == {tmp_path / (name + '.json') for name in slugs.split()}
     for path, region in regions.items():
         assert path.stem == region['id']

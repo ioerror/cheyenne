@@ -70,6 +70,7 @@
         <button id="btn-options" aria-haspopup="true" aria-expanded="false" aria-controls="options-menu" title="Display options and clock speed">OPTIONS <span id="opt-rate" class="opt-rate" hidden></span><span class="caret" aria-hidden="true"></span></button>
         <div id="options-menu" class="panel" role="menu" hidden>
           <div class="om-group">DISPLAY</div>
+          <button data-analysis class="om-check om-act" role="menuitem" aria-haspopup="dialog"><i></i>ANALYZE<span>MAP TOOLS</span></button>
           <button id="btn-grat" class="om-check on" role="menuitemcheckbox" aria-checked="true"><i></i>GRID<span>LATITUDE / LONGITUDE LINES</span></button>
           <button id="btn-night" class="om-check on" role="menuitemcheckbox" aria-checked="true"><i></i>NIGHT<span>DAY / NIGHT TERMINATOR</span></button>
           <button id="btn-crt" class="om-check on" role="menuitemcheckbox" aria-checked="true"><i></i>CRT<span>DISPLAY SCANLINES</span></button>
@@ -177,6 +178,7 @@
   <button data-pane="assets" title="Satellites, ships, aircraft, cameras and hazards">ASSETS</button>
   <button data-pane="intel" title="Telegram channel monitor">INTEL<span class="ct" id="mnav-intel"></span></button>
   <button data-pane="layers" title="Everything on the map, and the map tools">LAYERS</button>
+  <button data-analysis aria-haspopup="dialog">ANALYZE</button>
   <button data-pane="key" title="The map key">KEY</button>
 </nav>
 

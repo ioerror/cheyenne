@@ -56,8 +56,7 @@ def _evidence(case):
     sources = {point['source'] for row in rows for point in [row, *row['source_reports']]}
     result.update(records=sorted(rows, key=lambda row: row['time']),
                   sources={name: flight_archive.FEEDS[name] for name in sorted(sources)},
-                  record_count=len(rows), partial=True, time_unit='Unix seconds in UTC',
-                  note='Reported positions can have gaps. A flag does not show the cause.')
+                  record_count=len(rows), partial=True, time_unit='Unix seconds in UTC')
     return result
 
 
@@ -74,8 +73,7 @@ def package_context(world_root, case):
     if data.get('region'):
         regions = {data['region']}
     start, end = data['start'], data['end']
-    result = dict(coverage=[], notices=[], partial=True, skipped=0,
-                  note='Regional notices can have limits and exceptions. Missing samples show unknown coverage.')
+    result = dict(coverage=[], notices=[], partial=True, skipped=0)
     remaining = 32 * 1024 * 1024
     seen = set()
     for slug in sorted(regions)[:4]:
@@ -293,7 +291,7 @@ def records(case, fmt):
         raise ValueError('Select text or JSON.')
     lines = ['Aircraft ' + encode(data['identity']), 'Registration ' + encode(data.get('registration')),
              'From ' + _utc(data['start']), 'Through ' + _utc(data['end']),
-             'Reports ' + str(data['record_count']), data['note'],
+             'Reports ' + str(data['record_count']),
              'Other time fields use Unix seconds in UTC. Positions use degrees.']
     if data.get('region'):
         lines.append('Region ' + encode(data['region']))

@@ -1,9 +1,13 @@
+import io
 import json
+import urllib.error
+import urllib.request
+from contextlib import closing
 from datetime import datetime, timezone
 
 import pytest
 
-from sitrep import feeds
+from sitrep import collector, feeds, store
 from sitrep.regions import load_region
 from test_regions import sample_region
 
@@ -241,3 +245,54 @@ def test_bgp_invalid_source(field, value):
     data["data"][field] = value
     with pytest.raises(ValueError):
         read_ripe(data)
+
+
+@pytest.mark.parametrize('item', [
+    b'<rss><channel><item><guid>number-1</guid><title>First title</title>'
+    b'<link>https://news.example/original</link><pubDate>Sun, 12 Jul 2026 10:30:00 GMT</pubDate>'
+    b'</item></channel></rss>',
+    b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>urn:item:1</id><title>First title</title>'
+    b'<link href="https://news.example/original"/><published>2026-07-12T10:30:00Z</published>'
+    b'</entry></feed>',
+])
+def test_feed_revision_after_restart(item, tmp_path, monkeypatch):
+    region = example_feeds(sample_region())
+    source = feeds.sources(region)[0]
+    requests = []
+    corrected = item.replace(b'First title', b'New title').replace(b'/original', b'/new')
+    responses = iter([item, 304, item, corrected, 503])
+
+    def receive(opener, request, timeout):
+        requests.append(request.get_header('If-none-match'))
+        body = next(responses)
+        if isinstance(body, int):
+            raise urllib.error.HTTPError(request.full_url, body, 'Private error', {}, None)
+        response = io.BytesIO(body)
+        response.getheader = {'ETag': '"new"' if body == corrected else '"first"'}.get
+        return response
+
+    monkeypatch.setattr(collector, 'CACHE', tmp_path)
+    monkeypatch.setattr(urllib.request.OpenerDirector, 'open', receive)
+    path = tmp_path / 'archive.db'
+    for i in range(5):
+        with closing(store.connect(path)) as db:
+            now = NOW + i * source['interval']
+            collector.collect(db, region, [(source, feeds.collect)], now)
+            report = store.snapshot(db, region, [source], now)
+            event, = report['events']
+            if i == 0:
+                first = event
+            if i < 3:
+                assert event == first and event['revision'] == 1 and 'previous' not in event
+            else:
+                assert event['id'] == first['id'] and event['acquired'] == NOW
+                assert event['revision'] == 2 and event['title'] == 'New title'
+                assert event['changed'] == NOW + 3 * source['interval']
+                assert event['previous'] == dict(title='First title', changed=NOW)
+            state, = report['sources']
+            assert state['checked'] == now
+            assert state['success'] == (event['changed'] if i == 4 else now)
+            assert state['error'] == ('HTTP 503' if i == 4 else None)
+            assert 'Private error' not in str(report)
+            assert db.execute('SELECT count(*) FROM history').fetchone()[0] == event['revision'] - 1
+    assert requests == [None, '"first"', '"first"', '"first"', '"new"']

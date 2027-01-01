@@ -46,7 +46,7 @@ self.addEventListener('fetch', event => {
     if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return
     const path = url.pathname.slice(root.pathname.length)
     const page = request.mode === 'navigate' && (path === '' || path === 'index.html')
-    const asset = /^assets\/[0-9a-f]{16}\/(satellite\.min\.js|(notebook|products|orbits|trends|board|map-tools|app|airspace|regional|replay|airspace-map|traffic|maritime-registration|offline|i18n|track|inspect|nearby)\.js|(notebook|products|orbits|trends|board|map-tools|app|airspace|regional|replay|inspect|nearby)\.css|IBMPlexMono-500\.woff2|icon-(180|192)\.png)$/.test(path)
+    const asset = /^assets\/[0-9a-f]{16}\/(satellite\.min\.js|(theme|notebook|quiet|dashboard|infrastructure|cases|vessels|weather|density|compare-map|coverage-grid|areas|changes|timeline|atlas|products|orbits|trends|board|map-tools|app|airspace|regional|replay|airspace-map|traffic|maritime-registration|offline|i18n|track|inspect|nearby)\.js|(theme|notebook|products|orbits|trends|board|map-tools|app|airspace|regional|replay|inspect|nearby)\.css|IBMPlexMono-500\.woff2|icon-(180|192)\.png)$/.test(path)
     if (page || asset || path === 'manifest.webmanifest') {
         event.respondWith(getFile(request, page ? 'index.html' : path))
     }

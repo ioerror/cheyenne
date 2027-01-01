@@ -13,6 +13,19 @@ python3 tools/prepare_map.py --region private/region.json
 **Regional sources**
 
 Select the sources in the region profile. Add optional RSS or Atom links to `feeds`.
+Use a different ID for each source. Do not share data without permission.
+Open a news item to see the previous title and links to matching reports.
+
+**Indicator history**
+
+Select Indicator history in Layers or Stats to see a chart or table. Gaps show missing data.
+For Cuba, set `power_history` to `true` with the `power` layer to compare daily forecasts and reports for 7, 30, or 365 days.
+
+**Local indicator releases**
+
+Run `python3 -m sitrep.releases archive.db mapping.json receipt.json data.csv` with private files.
+The mapping specifies `source`, `metric`, `publisher`, `area`, `scale`, `basis`, `unit`, `currency`, `frequency` (year, month, or day), `columns`, and the `period` and `value` column names.
+For a saved Cuba Clara release, put the column list (`columnas`), row count (`filas`), citation (`como_citar`), issue time (`issued`, Unix seconds), and file digest (`sha256`) in the local receipt.
 
 **BGP**
 
@@ -59,7 +72,9 @@ python3 publish.py --region private/region.json --output dist/region
 
 **World map**
 
-Export each region to a separate directory under `dist/world` with `--world`. The globe shows only the regions you publish.
+Export each region to a separate directory under `dist/world` with `--world`. Select **Full map** to hide the region list or **Explore** to show it. Select **Layers** and **Tracking board** to open the map tools.
+
+Select the sun or moon in the header to change the theme. The browser saves this setting for all maps on the same site.
 
 ```sh
 python3 tools/prepare_world.py --output dist/world --land .cache/sitrep/ne_10m_land.zip
@@ -141,7 +156,23 @@ Select **3D** to see a flight path above the ground track. A missing altitude le
 
 Use the region ID as the name of a TLE, GP JSON, or OMM CSV file. For updates, set `CHEYENNE_ORBIT_SOURCE=celestrak` or set `CHEYENNE_SSN_URL` to an HTTPS feed. Local files take priority.
 
-Use the map center to find satellites above the horizon. A satellite can be too dim to see.
+Select **Satellites** on the world map or open `#satellites`. Select a region or a point, then select **Above horizon**. Select a satellite and use **Follow** to keep it in view.
+
+Use `--active-orbits FILE.csv` with `tools/prepare_world.py` to add a CelesTrak GP file. Open **Catalog** and select **Full catalog** to load it.
+
+Use `--orbit-picks FILE.json` to mark up to 64 satellites. Use this file format `{"label":"Group","ids":[12345,23456]}`. Select the group on the map to show only these satellites.
+
+Use `--gcat DIR` with local copies of `active.tsv` and `orgs.tsv` from [GCAT](https://planet4589.org/space/gcat/). The catalog matches both the NORAD number and the international designator. Filter by owner country, organization, or sector, and select **Sources** for records and observations.
+
+Run `python3 tools/orbit_records.py --cache DIR iod-Mon-YYYY-NNNN.txt` with the month, year, and message number from SeeSat-L. Add `--orbit-records DIR` to the world build. Open **Catalog** and **Records** to compare measured directions with inferred identities.
+
+Use the file name `transmitters.json` to cache SatNOGS DB downlinks. Search by object number, mode, or frequency in MHz.
+
+Use `flash-Mon-YYYY-NNNN.txt` for a SeeSat-L flash report. The viewer flags period changes of at least five percent above the combined time errors for two reports with at least three cycles each. A change can have more than one cause.
+
+Use `ilrs-N.crd` with the EUROLAS session number. The viewer calculates slant range from the round-trip time in each ILRS normal point.
+
+Set `DISCOS_TOKEN` in the download environment and use `discos-N.json` with the NORAD number. Use `--refresh` to replace cached files. Publish only the files that you can share.
 
 **Area selection**
 
@@ -149,7 +180,8 @@ Select **Draw area** and tap two corners, or select **Use view**. The map filter
 
 **Source status**
 
-Open **Sources** to check the latest sample, coverage, and time of the next check.
+The clock shows UTC. Select a region to see the last successful check for each feed.
+Open **Sources** on the regional map to check coverage and the time of the next check.
 
 **Examples**
 
@@ -211,8 +243,11 @@ Check the FAA notice for the applicable flights and exceptions.
 
 **Globe controls**
 
-Select **Hide** to expand the map.
-If the globe does not start, select **Use flat map**.
+Select **Surprise me** to open a preview from the current results. Select **World** to return from a region.
+The browser saves the last four regions and their counts on this device. Select **Clear** to remove them.
+The map marks changes of at least five aircraft or ships and at least 25 percent since the last visit.
+Select a marker to see what its symbols mean. Select **Hide** on the full map to expand it.
+If the globe does not start, use the flat map.
 Move two fingers apart to enlarge the flat map.
 
 **HTTPS server**
@@ -277,3 +312,31 @@ For Podman, put `id_ed25519` and `known_hosts` in `private/transfer`. With local
 
 Use `make package` in a Git checkout to build the Flit source archive and wheel in `dist/python`.
 Use `cheyenne` for the board and `cheyenne publish` for a regional export.
+
+## Map tools
+
+Open the three dots on the globe or select **Layers** and **Map tools** on a regional map.
+
+- Search for places, registrations, callsigns, ships, and satellites.
+- Select **Timeline** to compare saved hours. Select **Live** to return.
+- Select **What changed?** to compare reports with your last review.
+- Save an area with its camera position and filters on this device.
+- Select **Compare dates** and move the divider between samples.
+- Select **Observation coverage** to see positions and search areas by source.
+- Open **Passes / UTC** in the satellite viewer to find predicted sunlit passes.
+- Select **Traffic density** to compare counts for hours with similar coverage.
+- Zoom in on the globe to see regional reports.
+- Use **Weather** with a local file from `tools/prepare_weather.py`.
+- Use **Infrastructure** with a local file from `tools/prepare_infrastructure.py`.
+- Use **Ship archive** to search and export tracks. Use `--flight-archive` and `--flights` to retain up to 180 days or 750,000 ship positions.
+- Writers can add notes and report references to **Shared cases**. Static readers can exchange JSON files.
+- Select **My dashboard** to pin regions, craft, and passes.
+- Select **Quiet mode** to hide controls. Tap the map to restore them.
+
+**Analysis board**
+
+On a live map, open Map tools and select Analyze. The board keeps the area, time, and selected report.
+Use Analyze to select public sources, inspect images, compare dates, find passes, and set alerts.
+Open Sources and select Operations to check files, save areas, review reports, or record traffic.
+A shared change requires the writer account. Recordings stop at shutdown. The archive keeps up to 100,000 positions for seven days.
+Open Investigations to add a case, export its records, or check a saved package.

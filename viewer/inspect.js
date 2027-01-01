@@ -4,6 +4,43 @@ import {distance,el as element,button as action} from './nearby.js';
 
 const term = key => tr(key,document.documentElement.lang);
 
+export const turnSymbol = row => row.circling.direction === 'clockwise' ? '\u21bb' : '\u21ba';
+
+export function symbolKey(rows,track = false) {
+  const box = element('div','symbol-key');
+  box.setAttribute('role','group');
+  box.setAttribute('aria-label',term('mapSymbols'));
+  function add(mark,style,label) {
+    const line = element('span','');
+    const glyph = element('b',style,mark);
+    glyph.setAttribute('aria-hidden','true');
+    line.append(glyph,label);
+    box.append(line);
+  }
+  const markers = rows.filter(r => r.metric === 'transport' || r.metric === 'location');
+  if (markers.length > 1) add(markers.length,'group-symbol',term('groupSymbol'));
+  if (!track && markers.length === 1) {
+    const row = markers[0];
+    const label = row.category === 'aviation' ? row.rotorcraft ? 'rotor' : 'plane' :
+      row.category === 'maritime' ? 'ship' : row.category;
+    const line = element('span','marker-symbol');
+    line.append(icon(row),term(label));
+    box.append(line);
+  }
+  if (track) add('','path-symbol',term('recentTrack'));
+  if (rows.some(r => r.metric === 'transport' && r.classification === 'military')) {
+    add('','military-symbol',term('military'));
+  }
+  const stale = markers.filter(r => r.stale).length;
+  if (stale) add(stale < markers.length ? stale : '','clock-symbol',term(stale === 1 ? 'stalePosition' : 'staleReports'));
+  if (rows.some(r => r.missing_feed)) add('!','anomaly-tag',term('missingReport'));
+  if (rows.some(unclassified)) add('?','unknown-tag',term('useUnknown'));
+  const turn = rows.find(circling);
+  if (turn) add(turnSymbol(turn),'turn-tag',term('loopSymbol'));
+  box.hidden = !box.childElementCount;
+  return box;
+}
+
 export function trackFrame(host,row,loop) {
   const fixes = loop && circling(row) ? row.track.filter(p => p[0] >= row.circling.start) : row.track;
   const xs = fixes.map(p => p[1]), ys = fixes.map(p => p[2]);
@@ -67,7 +104,7 @@ export function inspector(host,actions) {
     legend.append(element('span','track-range',clock(start[0]) + ' - ' + clock(row.time) + ' UTC'),
       element('span','',row.track.length + ' ' + term('positions')));
     const text = element('div','track-summary');
-    text.append(heading);
+    text.append(heading,symbolKey([row],true));
     if (row.stale) text.append(element('p','track-stale',staleText(row)));
     text.append(element('div','track-position',position),legend);
     if (span < 60) text.append(element('p','track-static',

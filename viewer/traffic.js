@@ -473,8 +473,6 @@ export const flightLinks = (() => {
   const text = (en,es) => document.documentElement.lang === 'es' ? es : en;
   const title = status => status === 'confirmed' ?
     text('Confirmed links','V\u00ednculos confirmados') : text('Unverified links','V\u00ednculos sin verificar');
-  const caution = () => text('Unverified links can include rumors. A link does not identify passengers or prove ownership.',
-    'Un grupo puede incluir rumores. Un v\u00ednculo no identifica pasajeros ni demuestra la propiedad.');
   function node(tag,cls,value) {
     const el = document.createElement(tag);
     el.className = cls;
@@ -499,7 +497,6 @@ export const flightLinks = (() => {
       label.append(check,node('span','link-ring ' + status),title(status));
       box.append(label);
     }
-    box.append(node('p','',caution()));
     panel.append(box);
   }
   function links(row) {
@@ -532,7 +529,6 @@ export const flightLinks = (() => {
     const items = links(row);
     if (!items.length) return;
     const box = node('section','flight-evidence');
-    box.append(node('p','mini',caution()));
     for (const item of items) {
       const line = node('p','',item.label);
       const source = node('a','mini',[item.source,item.date].filter(Boolean).join(' / '));

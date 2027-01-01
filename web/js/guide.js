@@ -114,7 +114,7 @@ export function initGuide() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && layer) { e.stopPropagation(); closeGuide(); } });
   let seen = 'seen';
   try { seen = localStorage.getItem(SEEN); } catch { /* private mode: do not nag */ }
-  if (seen === 'seen') return;
+  if (seen === 'seen' || document.documentElement.hasAttribute('data-hosted')) return;
   // Intel asks its own first-run question in a dialog: the guide steps aside for it and comes back after.
   const started = Date.now();
   let quiet = 0;

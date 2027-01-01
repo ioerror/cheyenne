@@ -1,0 +1,108 @@
+name: Native app checks
+on:
+  push:
+    branches: ["verify/web-workflows-*"]
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: "system-images;android-35;default;x86_64"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare the Android SDK and hardware acceleration
+        run: |
+          test -c /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/21.0/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "cmdline-tools;21.0" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" "emulator" "$IMAGE"
+          python -m pip install briefcase==0.4.8 websockets==15.0.1
+      - name: Build the Android debug app
+        run: python tools/build_phone.py android
+      - name: Start the emulator and test the board
+        run: |
+          emulator -accel-check
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n Cheyenne -k "$IMAGE" -d pixel_5 -p "$ANDROID_AVD_HOME/Cheyenne.avd"
+          test -s "$ANDROID_AVD_HOME/Cheyenne.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/Cheyenne.avd" > "$ANDROID_AVD_HOME/Cheyenne.ini"
+          emulator -list-avds | grep -Fx Cheyenne
+          adb start-server
+          emulator -avd Cheyenne -accel on -no-window -no-snapshot -no-boot-anim -no-audio -no-metrics -gpu swiftshader -cores 2 -memory 3072 > emulator.log 2>&1 &
+          trap 'grep -E "ERROR|Boot completed" emulator.log || true; adb emu kill || true' EXIT
+          timeout 150 adb wait-for-device
+          timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb install build/cheyenne_phone/android/gradle/app/build/outputs/apk/debug/app-debug.apk
+          python -u tools/android_socket_test.py
+
+  apple:
+    name: Native ${{ matrix.target }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [iOS, macOS]
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install briefcase==0.4.8
+      - if: matrix.target == 'iOS'
+        run: python tools/check_ios.py
+      - if: matrix.target == 'macOS'
+        run: |
+          python tools/build_phone.py macOS
+          python tools/check_macos.py
+
+  desktop:
+    name: Desktop ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest, macos-15-intel]
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          python -m pip install -r requirements-build.txt
+          npm ci
+          npm test
+      - run: npm run pack
+        env:
+          CHEYENNE_BUILD_PYTHON: python
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - run: node scripts/smoke-server.js

@@ -1,0 +1,12 @@
+{
+  "id": "seattle",
+  "name": "Seattle",
+  "country": "US",
+  "timezone": "America/Los_Angeles",
+  "center": [-122.3321, 47.6062],
+  "languages": ["en", "es"],
+  "bbox": [-123.9, 46.6, -120.9, 48.7],
+  "view_bbox": [-123.24, 47.09, -121.42, 48.12],
+  "layers": ["aviation", "maritime", "hazards", "imagery"],
+  "feeds": []
+}

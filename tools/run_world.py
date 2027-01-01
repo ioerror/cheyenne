@@ -1,14 +1,12 @@
 import argparse
 from collections import deque
 from contextlib import closing
-import fcntl
 import hashlib
 from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import ssl
-import subprocess
 import sys
 import tempfile
 import threading
@@ -52,7 +50,7 @@ def prepare_files(folder, offline):
         write_file(path, data)
 
 
-def profiles(folder):
+def profiles(folder, *, recover_empty=False):
     from sitrep.collector import write_file
     from sitrep.regions import load_region
     for source in sorted((ROOT / 'regions').glob('*.json')):
@@ -61,14 +59,16 @@ def profiles(folder):
             continue
         slug = SLUGS.get(name, name)
         path = folder / (slug + '.json')
-        if not path.exists():
+        if path.is_symlink():
+            raise ValueError('Use a regular file for each region.')
+        if not path.exists() or (recover_empty and path.is_file() and not path.stat().st_size):
             region = json.loads(source.read_bytes())
             region.update(id=slug, aircraft_source='adsbfi', compare_aircraft=True, rotate_comparisons=True,
                           include_ground=True, publish_tracks=True, publish_last_seen=True, show_saved_traffic=True,
                           compact_controls=True, orbits=True, satellite=True, satellite_history=3,
                           aishub_counts='maritime' in region['layers'])
             if name in ('cuba', 'curacao', 'taiwan', 'sudan', 'israel', 'caracas', 'ukraine', 'redsea',
-                        'greatlakes', 'myanmar'):
+                        'greatlakes', 'myanmar', 'hamburg', 'berlin', 'amsterdam', 'seattle', 'nyc', 'dc', 'beijing'):
                 region['bgp'] = True
                 region['layers'].append('internet')
             if name == 'cuba':
@@ -77,8 +77,6 @@ def profiles(folder):
             if name == 'area51':
                 region['airspace'] = dict(states=['NV'], centers=['ZLA'])
             write_file(path, json.dumps(region, indent=2).encode('ascii'))
-        if path.is_symlink():
-            raise ValueError('Use a regular file for each region.')
         region = load_region(path)
         if region['id'] != slug:
             raise ValueError(f'Keep the region ID {slug} in {path}.')
@@ -102,6 +100,8 @@ def login(state, reset):
 
 
 def certificate(state):
+    import subprocess
+
     key, cert = state / 'localhost.key', state / 'localhost.crt'
     if not key.exists() or not cert.exists() or subprocess.run(
             ['openssl', 'x509', '-in', cert, '-noout', '-checkend', '86400'],
@@ -198,6 +198,8 @@ def private(folder):
 
 
 def run(args):
+    import fcntl
+
     state = private(os.getenv('XDG_STATE_HOME') or Path.home() / '.local/state')
     cache = private(os.getenv('XDG_CACHE_HOME') or Path.home() / '.cache')
     os.environ.update(CHEYENNE_STATE=str(state), CHEYENNE_CACHE=str(cache))
@@ -224,13 +226,31 @@ def run(args):
         users = login(state, args.reset_logins)
         stamp.unlink(missing_ok=True)
         with serve_world.Server((args.bind, args.port), tls, world, users, activity=stamp, flights=True) as server:
+            from tools.workspace import Workspace
+            by_name = {region['id']: (path, region) for path, region in regions}
+
+            def publish(slug):
+                export(by_name[slug][1], world)
+
+            def collect(slug):
+                from tools import collect_regions
+                server.mark_active()
+                collect_regions.run([by_name[slug][0]], stamp)
+                publish(slug)
+
+            server.gateway.workspace = Workspace(world, state / 'workspace', database=state / 'data/sitrep',
+                                                 publish=publish, collect=None if args.offline else collect)
             print(f'https://localhost:{args.port}/dynamic/world/', flush=True)
             if not args.offline:
+                from tools.board_sources import Sources
+                server.gateway.providers = Sources()
                 threading.Thread(target=updates, args=(regions, world, folder, stamp), daemon=True).start()
             server.serve_forever()
 
 
 def main():
+    import subprocess
+
     parser = argparse.ArgumentParser(description='Run the regional globe and flight log.')
     parser.add_argument('--offline', action='store_true', help='Use saved maps and reports only.')
     parser.add_argument('--port', type=int, default=9443)

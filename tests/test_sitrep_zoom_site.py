@@ -50,7 +50,7 @@ def test_zoom_tracks(site, monkeypatch, suffix):
         api.expect(line).to_have_count(1)
         api.expect(fixes).to_have_count(0)
 
-        page.goto(url + suffix)
+        page.goto(url + suffix + '#full')
         page.wait_for_selector('#flat' if suffix else '#globe canvas')
         if not suffix:
             page.locator('#flat').wait_for(state='detached')

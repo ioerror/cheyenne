@@ -30,3 +30,7 @@ desktop/.venv-build/
 /dist/
 /result
 /result-*
+
+/build/
+/.briefcase/
+/logs/

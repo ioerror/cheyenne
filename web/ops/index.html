@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Workspace | Cheyenne</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header><a href="../../world/">World</a><a href="../">Board</a><h1>Workspace</h1></header>
+<main>
+<div class="bar">
+<select id="region" aria-label="Region"></select>
+<select id="view" aria-label="Workspace tool">
+<option value="summary">Jobs</option>
+<option value="cache">Cache</option>
+<option value="areas">Regions</option>
+<option value="reports">Reports</option>
+<option value="traffic">Recording</option>
+<option value="sources">Sources</option>
+</select>
+<button id="reload">Refresh</button>
+</div>
+<p id="status" role="status"></p>
+<section id="panel" aria-live="polite"></section>
+</main>
+<dialog id="confirm">
+<form id="writer">
+<h2 id="action"></h2>
+<div id="login">
+<label>Writer<input id="user" autocomplete="username" required></label>
+<label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+</div>
+<div class="bar"><button id="cancel" type="button">Cancel</button><button>Apply</button></div>
+</form>
+</dialog>
+</body>
+</html>

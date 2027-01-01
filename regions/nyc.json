@@ -1,0 +1,12 @@
+{
+  "id": "nyc",
+  "name": "New York City",
+  "country": "US",
+  "timezone": "America/New_York",
+  "center": [-74.006, 40.7128],
+  "languages": ["en", "es"],
+  "bbox": [-75.3, 39.85, -72.7, 41.62],
+  "view_bbox": [-74.81, 40.25, -73.2, 41.18],
+  "layers": ["aviation", "maritime", "hazards", "imagery"],
+  "feeds": []
+}

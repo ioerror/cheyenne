@@ -151,7 +151,7 @@ def test_missing_notice_count(site, stale):
         page.goto(url + '?text')
         api.expect(page.locator('#hud-notams b')).to_have_text('--')
         page.locator('#hud-notams').tap()
-        api.expect(page.locator('#detail')).to_contain_text('count is unavailable')
+        api.expect(page.locator('#detail')).to_contain_text('Current count unavailable')
         page.locator('[data-notice-id=first]').tap()
         api.expect(page.locator('#detail')).to_contain_text('Airport limit')
         api.expect(page.locator('#locate-notice')).to_have_count(0)

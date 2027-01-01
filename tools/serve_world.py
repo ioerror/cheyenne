@@ -20,14 +20,14 @@ from urllib.parse import parse_qsl
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sitrep import flight_archive, publish, regional_analysis
+from sitrep import flight_archive, publish, regional_analysis, shared_cases, vessel_archive
 from sitrep.flight_links import unique_fields
 from sitrep.flight_review import review
 from sitrep.flight_watch import WatchStore
 from sitrep.products import _read
 from sitrep.regions import identifier
 from sitrep.store import encode
-from tools import prepare_world
+from tools import board_gateway, prepare_world
 from tools.sync_world import IMAGE, LAYERS
 
 
@@ -79,6 +79,14 @@ def allowed(parts, world, region):
 
 
 def load(root, parts):
+    if os.name == 'nt':
+        root = Path(root).resolve(strict=True)
+        if not parts or any(not part or part in ('.', '..') or any(c in part for c in r'\/:') for part in parts):
+            raise ValueError('Check the file name.')
+        path = root.joinpath(*parts)
+        if path.resolve(strict=True) != path:
+            raise ValueError('Remove links from the site.')
+        return _read(path, 64 * 1024 * 1024)
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for folder in parts[:-1]:
@@ -105,6 +113,10 @@ class Server(ThreadingHTTPServer):
         self.root = root.resolve()
         self.world = {p.name for p in prepare_world.assets()}.union({'land.geojson'}, *LAYERS.values())
         self.region = set(publish.reader_assets()) | {'land.geojson'}
+        if type(self) is Server:
+            from tools.board_reports import Reports
+            self.gateway = board_gateway.BoardGateway(self.root)
+            self.gateway.reports = Reports(self.root, self.gateway.assets)
         self.tls = tls
         self.users = users
         self.slots = threading.BoundedSemaphore(16)
@@ -167,7 +179,10 @@ class Reader(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
-        self.send_header('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
+        if getattr(self, 'path', '').startswith(board_gateway.BASE):
+            self.send_header('Content-Security-Policy', board_gateway.policy(self.path))
+        else:
+            self.send_header('Content-Security-Policy', "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; "
                          "object-src 'none'; form-action 'self'; img-src 'self' data: blob:; style-src 'self' "
                          "'unsafe-inline'; worker-src blob:; connect-src 'self' blob:")
         self.end_headers()
@@ -195,14 +210,17 @@ class Reader(BaseHTTPRequestHandler):
             self.reply(401)
             return False
         if self.command == 'POST':
-            lengths = self.headers.get_all('Content-Length', [])
-            self.body = None
-            if (len(lengths) == 1 and re.fullmatch('[0-9]{1,4}', lengths[0])
-                    and 'Transfer-Encoding' not in self.headers and 'Expect' not in self.headers):
-                body = self.rfile.read(int(lengths[0]))
-                if len(body) == int(lengths[0]):
-                    self.body = body
+            self.read_body()
         return True
+
+    def read_body(self):
+        lengths = self.headers.get_all('Content-Length', [])
+        self.body = None
+        if (len(lengths) == 1 and re.fullmatch('[0-9]{1,4}', lengths[0])
+                and 'Transfer-Encoding' not in self.headers and 'Expect' not in self.headers):
+            body = self.rfile.read(int(lengths[0]))
+            if len(body) == int(lengths[0]):
+                self.body = body
 
     def file(self, path):
         if path in ('/', '/dynamic', '/dynamic/', WORLD[:-1]):
@@ -221,7 +239,16 @@ class Reader(BaseHTTPRequestHandler):
             if not allowed(parts, self.server.world, self.server.region):
                 return self.reply(404)
             name = parts[-1]
+            if name == 'active.txt' and not re.search(rb'id="map"[^>]*\sdata-active-orbits(?:\s|>)',
+                                                       load(self.server.root, ['index.html'])):
+                return self.reply(404)
             data = load(self.server.root, parts)
+            if name in ('records.json', 'weather.json', 'infrastructure.json'):
+                layer = 'orbit-records' if name == 'records.json' else name[:-5]
+                tag = re.search(rb'id="map"[^>]*', load(self.server.root, ['index.html']))
+                stamp = hashlib.sha256(data).hexdigest()[:16]
+                if not tag or f'data-{layer}="{stamp}"'.encode() not in tag[0]:
+                    return self.reply(404)
             if name in ('index.html', 'latest.json') and self.command == 'GET':
                 self.server.mark_active()
             if name == 'index.html':
@@ -264,14 +291,26 @@ class Reader(BaseHTTPRequestHandler):
     def do_GET(self):
         path, _, query = self.path.partition('?')
         try:
-            if self.server.archive and path in (FLIGHTS + 'data.json', FLIGHTS + 'review.json', FLIGHTS + 'areas.json'):
-                pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)
+            if path.startswith(board_gateway.BASE) and getattr(self.server, 'gateway', None):
+                result = self.server.gateway.get(self.path)
+                if self.command == 'GET' and result[0] == 200 and (
+                        path == board_gateway.BASE or path.startswith(board_gateway.BASE + 'api/')):
+                    self.server.mark_active()
+                return self.reply(*result)
+            if self.server.archive and path in (FLIGHTS + 'data.json', FLIGHTS + 'review.json',
+                                                FLIGHTS + 'vessels.json', FLIGHTS + 'areas.json',
+                                                FLIGHTS + 'cases.json'):
+                pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=10) if query else []
                 args = unique_fields(pairs)
                 if not self.server.queries.acquire(blocking=False):
                     return self.reply(503)
                 try:
                     kind = 'application/json'
-                    if path == FLIGHTS + 'review.json':
+                    if path == FLIGHTS + 'cases.json':
+                        data = vessel_archive.encode(shared_cases.read(self.server.archive, args))
+                    elif path == FLIGHTS + 'vessels.json':
+                        data = vessel_archive.encode(vessel_archive.search(self.server.archive, args))
+                    elif path == FLIGHTS + 'review.json':
                         kind, data = review(self.server.archive, self.server.root, args)
                     elif path == FLIGHTS + 'areas.json':
                         if set(args) != {'region'}:
@@ -294,28 +333,39 @@ class Reader(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    scheme = 'https'
+
+    def can_edit(self, change):
+        user = change.pop('user')
+        password = change.pop('password')
+        return (user == 'writer' and isinstance(password, str)
+                and secrets.compare_digest(digest(password), self.server.users['writer']))
+
     def do_POST(self):
         area = self.path == FLIGHTS + 'areas.json'
-        if not self.server.archive or (not area and self.path != FLIGHTS + 'change.json'):
+        case = self.path == FLIGHTS + 'cases.json'
+        ops = self.path == board_gateway.OPS and getattr(self.server, 'gateway', None)
+        if not ops and (not self.server.archive or (not area and not case and self.path != FLIGHTS + 'change.json')):
             return self.reply(404)
         host = self.headers.get_all('Host', [])
-        if (len(host) != 1 or self.headers.get_all('Origin') != ['https://' + host[0]]
+        if (len(host) != 1 or self.headers.get_all('Origin') != [self.scheme + '://' + host[0]]
                 or self.headers.get_all('Content-Type') != ['application/json'] or 'Transfer-Encoding' in self.headers):
             return self.reply(403)
-        if area and self.headers.get_all('X-Cheyenne-Watch') != ['1']:
+        if (area or case or ops) and self.headers.get_all('X-Cheyenne-Watch') != ['1']:
             return self.reply(403)
-        if self.body is None or len(self.body) > (4096 if area else 1024):
+        if self.body is None or len(self.body) > (4096 if area or case or ops else 1024):
             return self.reply(413)
         try:
             change = json.loads(self.body.decode('ascii'), object_pairs_hook=unique_fields)
             if not isinstance(change, dict):
                 return self.reply(400)
-            user = change.pop('user')
-            password = change.pop('password')
-            if (user != 'writer' or not isinstance(password, str)
-                    or not secrets.compare_digest(digest(password), self.server.users['writer'])):
+            if not self.can_edit(change):
                 return self.reply(403)
-            if area:
+            if ops:
+                return self.reply(*self.server.gateway.post(self.path, change))
+            if case:
+                result = shared_cases.save(self.server.archive, self.server.root, change)
+            elif area:
                 slug = self.area(change)
                 result = regional_analysis.change(slug, change)
             else:

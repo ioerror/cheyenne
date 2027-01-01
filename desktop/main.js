@@ -188,6 +188,11 @@ function setPermissions() {
   // What the board uses: desktop notifications for alerts, copying a share card, full screen.
   const allowed = new Set(['notifications', 'clipboard-sanitized-write', 'fullscreen']);
   const ses = session.defaultSession;
+  ses.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*'] }, (details, callback) => {
+    const headers = details.requestHeaders;
+    if (server?.child && isBoardUrl(details.url)) headers.Cookie = server.cookie;
+    callback({ requestHeaders: headers });
+  });
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
     callback(allowed.has(permission) && isBoardUrl((details && details.requestingUrl) || contents.getURL()));
   });

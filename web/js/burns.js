@@ -441,7 +441,7 @@ export function burnSection(con, scenes, rerender, hooks = {}) {
     else burn.picks.add(d.day);
     rerender();
   };
-  return h('div', { class: 'sect' },
+  return h('div', { class: 'sect', id: 'sect-burn' },
     h('h3', null, 'BURN SCARS', h('span', null, 'DNBR')),
     h('div', { class: 'ctl' },
       h('span', { class: 'k' }, 'AREA'), seg(S.targetArea ? [...AREAS, ['focus', 'FOCUS AREA']] : AREAS, burn.half, (v) => { if (v === 'poly' && !burn.poly) drawArea(rerender); else { burn.half = v; rerender(); } }),

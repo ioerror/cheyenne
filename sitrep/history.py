@@ -64,7 +64,12 @@ def enrich(db, region, sources, data, now):
 
 
 def visibility(db, region, sources, data):
-    feeds = [{k: s[k] for k in PUBLIC_SOURCE if k in s} for s in sources]
+    feeds = []
+    for source in sources:
+        feed = {k: source[k] for k in PUBLIC_SOURCE if k in source and k not in ('attribution', 'fresh_for')}
+        if feed.get('redistribution') == 'unknown':
+            del feed['redistribution']
+        feeds.append(feed)
     hidden = [key for (key,) in db.execute("SELECT id FROM reviews WHERE status='hidden' ORDER BY id")]
     options = [region, feeds, hidden, data.get('flight_layers'), 'detections' in data]
     return digest(encode(options).encode())

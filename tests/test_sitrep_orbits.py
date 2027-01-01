@@ -132,6 +132,9 @@ def test_orbit_tracks_and_passes(site, suffix):
             page.locator('#board').tap()
             page.locator('#orbits').tap()
             api.expect(page.locator('#orbit-select')).to_have_value('99999')
+            link = page.get_by_role('link', name='CelesTrak / NORAD 99999')
+            api.expect(link).to_have_attribute('href', 'https://celestrak.org/NORAD/elements/table.php?CATNR=99999')
+            api.expect(link).to_have_attribute('rel', 'noopener noreferrer')
 
         menu()
         passes = page.locator('#orbit-passes button')
@@ -186,7 +189,7 @@ def test_sky_layer(site, monkeypatch, suffix, world):
             page = browser.new_page(viewport=dict(width=390, height=844), is_mobile=True, has_touch=True)
             page.set_default_timeout(10000)
             page.on('pageerror', lambda error: errors.append(str(error)))
-            page.goto(url + suffix)
+            page.goto(url + suffix + '#full')
             page.wait_for_selector('#flat' if suffix else '#globe canvas')
             if not suffix:
                 page.locator('#flat').wait_for(state='detached')

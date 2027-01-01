@@ -19,6 +19,7 @@
 // transmitting, transmitting a false position, or not heard by the feeds. A candidate is a lead
 // for investigation, not a finding.
 
+import { hosted } from './workspace.js';
 import { S, emit } from './state.js';
 import { map, setData, fitTo } from './globe.js';
 import { ANCHOR_OVERLAY } from './basemap.js';
@@ -690,7 +691,7 @@ function aisLine(r, rerender) {
   return [
     h('div', { class: 'note warn', style: { padding: '6px 0' } }, `${why}DARK VESSELS CANNOT BE PICKED OUT IN THIS PASS.`),
     loggerNotes(a),
-    a && a.areas.length ? null : h('div', { class: 'btnrow' }, h('button', { class: 'wide', title: 'Keep receiving AIS here and archive it for a week', onclick: () => recordHere(r.box, rerender) }, 'RECORD AIS HERE')),
+    hosted || (a && a.areas.length) ? null : h('div', { class: 'btnrow' }, h('button', { class: 'wide', title: 'Keep receiving AIS here and archive it for a week', onclick: () => recordHere(r.box, rerender) }, 'RECORD AIS HERE')),
   ];
 }
 
@@ -737,7 +738,7 @@ export function shipSection(rec, rerender, hooks = {}) {
   progEl = h('i');
   noteEl = h('div', { class: 'note' + (busy ? ' amber' : ''), style: { padding: '6px 0 0' } }, det.note);
   const counts = r ? Object.fromEntries(Object.keys(CLS).map((k) => [k, k === 'aisonly' ? r.aisOnly.length : r.targets.filter((t) => t.cls === k).length])) : null;
-  return h('div', { class: 'sect' },
+  return h('div', { class: 'sect', id: 'sect-ships' },
     h('h3', null, 'SHIP DETECTION', h('span', null, 'SAR + AIS')),
     h('div', { class: 'ctl' },
       h('span', { class: 'k' }, 'AREA'), seg(S.targetArea ? [...AREAS, ['focus', 'FOCUS AREA']] : AREAS, det.half, (v) => { if (v === 'poly' && !det.poly) drawArea(rerender); else { det.half = v; rerender(); } }),

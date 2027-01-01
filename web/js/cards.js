@@ -816,7 +816,7 @@ export function compareSection(con, aoi, scenes, rerender) {
   if (!presets.some((p) => p.id === cmp.vizId)) cmp.vizId = presets[0] ? presets[0].id : null;
   const same = cmp.before && cmp.after && cmp.before.rec.id === cmp.after.rec.id;
   const ready = cmp.before && cmp.after && !same;
-  return h('div', { class: 'sect' },
+  return h('div', { class: 'sect', id: 'sect-compare' },
     h('h3', null, 'BEFORE / AFTER', h('span', null, 'SHARE CARD')),
     h('div', { class: 'ctl' },
       h('span', { class: 'k' }, 'BEFORE'), select('before'),

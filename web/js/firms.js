@@ -1,3 +1,4 @@
+import { apiPath } from './workspace.js';
 // NASA FIRMS active-fire / thermal-anomaly detections as a board overlay.
 // The local server caches the near-real-time files; MapLibre loads the GeoJSON in its worker.
 
@@ -55,10 +56,10 @@ async function load(force) {
     if (mine !== request || !firms.on) return;
     firms.meta = meta;
     last = { key, box, truncated: meta.truncated };
-    map.getSource('cy-firms').setData(`/api/firms?${q}`);
+    map.getSource('cy-firms').setData(apiPath(`/api/firms?${q}`));
     restyle();
     const failed = meta.feeds.filter((f) => f.error && !f.rows).map((f) => f.key.toUpperCase());
-    if (failed.length === meta.feeds.length) firms.error = 'FIRMS FEEDS UNREACHABLE';
+    if (failed.length && failed.length === meta.feeds.length) firms.error = 'FIRMS FEEDS UNREACHABLE';
   } catch (e) {
     if (mine !== request) return;
     firms.error = e.message;
@@ -110,18 +111,19 @@ export function fireAt(point) {
 export function describeFire(feature) {
   const p = feature.properties;
   const time = p.t * 60000;
+  const sensor = SATS[p.s] || p.sensor || 'UNKNOWN';
   return {
     lonlat: feature.geometry.coordinates,
     time,
     title: `THERMAL DETECTION  ${stamp(time)}`,
-    sub: `${SATS[p.s] || 'UNKNOWN'}  FRP ${p.f} MW  ${CONF[p.c]} CONFIDENCE`,
+    sub: `${sensor}  FRP ${p.f} MW` + (CONF[p.c] ? '  ' + CONF[p.c] + ' CONFIDENCE' : ''),
     facts: [
-      ['SENSOR', SATS[p.s] || 'UNKNOWN'],
+      ['SENSOR', sensor],
       ['DETECTED', stamp(time)],
-      ['PASS', p.n ? 'NIGHT' : 'DAY'],
+      ['PASS', p.n == null ? 'N/A' : p.n ? 'NIGHT' : 'DAY'],
       ['FIRE POWER', `${p.f} MW (FRP)`],
       ['BRIGHTNESS', p.b ? `${p.b} K` : 'N/A'],
-      ['CONFIDENCE', CONF[p.c]],
+      ['CONFIDENCE', CONF[p.c] || 'N/A'],
     ],
   };
 }
