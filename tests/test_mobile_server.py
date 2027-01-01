@@ -115,6 +115,15 @@ def test_unix_board(unix_site, monkeypatch):
     assert site.request('GET', site.origin + '/', {}, None) == (413, {}, b'')
 
 
+def test_cross_site_write_stops_before_socket(unix_site, monkeypatch):
+    site = unix_site
+    monkeypatch.setattr(site, 'connect', lambda _: pytest.fail('Unexpected socket'))
+    url = site.origin + '/dynamic/board/ops.json'
+    for value in ('cross-site', 'same-site', 'invalid'):
+        headers = {'Origin': site.origin, 'Sec-Fetch-Site': value, 'Content-Type': 'application/json'}
+        assert site.request('POST', url, headers, b'{}')[0] == 403
+
+
 def test_unix_watch(unix_site):
     site = unix_site
     url = site.origin + '/dynamic/flights/change.json'

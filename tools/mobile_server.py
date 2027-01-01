@@ -350,7 +350,8 @@ class UnixPhoneServer(PhoneServer):
             return 400, {}, b''
         if fields.get('host', self.host) != self.host:
             return 421, {}, b''
-        if (fields.get('origin', '' if method == 'POST' else self.origin) != self.origin
+        if (fields.get('sec-fetch-site', 'none') not in ('none', 'same-origin')
+                or fields.get('origin', '' if method == 'POST' else self.origin) != self.origin
                 or 'referer' in fields and not fields['referer'].startswith(self.origin + '/')):
             return 403, {}, b''
         allowed = {'origin', 'sec-fetch-site', 'content-type', 'x-cheyenne-watch'}

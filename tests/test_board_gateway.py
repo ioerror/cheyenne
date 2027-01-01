@@ -22,6 +22,8 @@ class GatewayTests(unittest.TestCase):
             self.assertIn(self.gateway.get(BASE + path)[0], (404, 503))
         self.assertNotIn('https:', policy(BASE))
         self.assertIn('https://gibs.earthdata.nasa.gov', policy(BASE + '?online'))
+        self.assertIn('https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/', policy(BASE + 'cam.html?online=1'))
+        self.assertNotIn('https:', policy(BASE + 'ops/?online=1'))
 
     def test_no_linked_assets(self):
         (self.root / 'js').mkdir()

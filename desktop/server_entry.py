@@ -18,7 +18,7 @@ import threading
 def _stop_with_parent():
     """Leave as soon as the shell closes our standard input."""
     try:
-        while sys.stdin.buffer.read(4096):
+        while os.read(sys.stdin.fileno(), 4096):
             pass
     except Exception:
         pass
@@ -28,8 +28,12 @@ def _stop_with_parent():
 def main():
     if not getattr(sys, "frozen", False):
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    if os.environ.get("CHEYENNE_DESKTOP") and sys.stdin is not None:
-        threading.Thread(target=_stop_with_parent, name="parent-watch", daemon=True).start()
+    if os.environ.get("CHEYENNE_DESKTOP"):
+        for key in ("CHEYENNE_STATE", "CHEYENNE_CACHE"):
+            if os.environ.get(key):
+                os.environ[key] = str(Path(os.environ[key]).resolve())
+        if sys.stdin is not None:
+            threading.Thread(target=_stop_with_parent, name="parent-watch", daemon=True).start()
     import server
     secret = os.environ.pop('CHEYENNE_DESKTOP_SESSION', '')
     if not secret:

@@ -14,8 +14,8 @@ PROVIDERS = ' '.join('https://' + host for host in (
     'planetarycomputer.microsoft.com', 'api.daac.asf.alaska.edu', 'api.open-meteo.com',
     'archive-api.open-meteo.com', 'gibs.earthdata.nasa.gov', 'nominatim.openstreetmap.org',
     'server.arcgisonline.com', 'view.eumetsat.int', 'tiles.openfreemap.org',
-    '*.dot.ca.gov', '*.tfl.gov.uk', '*.data.gov.sg', '*.data.gov.hk', '*.td.gov.hk',
-    'weathercam.digitraffic.fi'))
+    'cwwp2.dot.ca.gov', 'wzmedia.dot.ca.gov', 's3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/',
+    'tdcctv.data.one.gov.hk', 'images.data.gov.sg', 'weathercam.digitraffic.fi'))
 
 
 def policy(path):
